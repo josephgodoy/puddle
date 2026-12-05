@@ -5,165 +5,118 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Puddle</title>
 <style>
-  :root { --bg:#fff7f2; --ink:#7a5c6e; --card:#ffffffcc; }
-  html,body { margin:0; height:100%; background:var(--bg); font-family: ui-rounded, "Nunito", system-ui, sans-serif; color:var(--ink); overflow:hidden; }
-  canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
-  .hud { position:fixed; left:16px; top:16px; background:var(--card); border-radius:18px; padding:10px 14px; box-shadow:0 4px 18px #e8c6d455; user-select:none; }
-  .hud h1 { margin:0; font-size:18px; }
-  .hud p { margin:4px 0 8px; font-size:13px; opacity:.8; }
-  button { font:inherit; font-size:13px; border:none; border-radius:999px; padding:5px 11px; margin-right:4px; background:#ffd9e6; color:var(--ink); cursor:pointer; }
-  button:hover { background:#ffc4d8; }
+  html,body { margin:0; height:100%; background:#1d1b2e; color:#cfc8ff; font-family: ui-monospace, Menlo, monospace; overflow:hidden; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; touch-action:none; user-select:none; }
+  #box { width:min(62vw, 55vh); margin:8vh 0; aspect-ratio:1; transition:transform .08s linear; }
+  canvas { width:100%; height:100%; image-rendering:pixelated; border-radius:6px; box-shadow:0 0 0 6px #3a3557, 0 10px 40px #0008; cursor:grab; }
+  p { margin:0; font-size:13px; opacity:.75; text-align:center; padding:0 16px; }
+  button { font:inherit; font-size:13px; background:#3a3557; color:#cfc8ff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; margin:0 3px; }
+  button:hover { background:#4b4570; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div class="hud">
-  <h1>🫧 Puddle</h1>
-  <p>Drag to swirl the colors around.</p>
-  <button id="clear">clear</button><button id="splash">splash!</button>
-</div>
+<div id="box"><canvas id="c" width="20" height="20"></canvas></div>
+<p>drag left/right (or ← →) to tilt · tap the box to shake</p>
+<div><button id="level">level</button><button id="more">+ water</button><button id="less">− water</button></div>
 <script>
-// Tiny "stable fluids" solver (Jos Stam, 1999) on a coarse grid, drawn soft & pastel.
-const N = 96, SIZE = (N + 2) * (N + 2);
-const IX = (i, j) => i + (N + 2) * j;
-let u = new Float32Array(SIZE), v = new Float32Array(SIZE), u0 = new Float32Array(SIZE), v0 = new Float32Array(SIZE);
-// three dye channels (r,g,b) so colors blend
-let dye = [0,1,2].map(() => new Float32Array(SIZE)), dye0 = [0,1,2].map(() => new Float32Array(SIZE));
-const visc = 0.00001, diff = 0.00001, dt = 0.1;
+// 20x20 pixel tank. Water is a bunch of particles; each frame they fall under a
+// gravity vector you can tilt, push each other apart, and get drawn into the grid.
+const G = 20;
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d'), box = document.getElementById('box');
+const img = ctx.createImageData(G, G);
+let ps = [];
+function addWater(n) {
+  for (let k = 0; k < n; k++) ps.push({ x: 2 + Math.random()*16, y: 1 + Math.random()*6, vx: 0, vy: 0 });
+}
+addWater(260);
 
-function setBnd(b, x) {
-  for (let i = 1; i <= N; i++) {
-    x[IX(0,i)]   = b === 1 ? -x[IX(1,i)] : x[IX(1,i)];
-    x[IX(N+1,i)] = b === 1 ? -x[IX(N,i)] : x[IX(N,i)];
-    x[IX(i,0)]   = b === 2 ? -x[IX(i,1)] : x[IX(i,1)];
-    x[IX(i,N+1)] = b === 2 ? -x[IX(i,N)] : x[IX(i,N)];
-  }
-  x[IX(0,0)] = .5*(x[IX(1,0)]+x[IX(0,1)]);
-  x[IX(0,N+1)] = .5*(x[IX(1,N+1)]+x[IX(0,N)]);
-  x[IX(N+1,0)] = .5*(x[IX(N,0)]+x[IX(N+1,1)]);
-  x[IX(N+1,N+1)] = .5*(x[IX(N,N+1)]+x[IX(N+1,N)]);
-}
-function linSolve(b, x, x0, a, c) {
-  for (let k = 0; k < 16; k++) {
-    for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++)
-      x[IX(i,j)] = (x0[IX(i,j)] + a*(x[IX(i-1,j)]+x[IX(i+1,j)]+x[IX(i,j-1)]+x[IX(i,j+1)])) / c;
-    setBnd(b, x);
-  }
-}
-function diffuse(b, x, x0, d) { const a = dt*d*N*N; linSolve(b, x, x0, a, 1+4*a); }
-function advect(b, d, d0, uu, vv) {
-  const dt0 = dt*N;
-  for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++) {
-    let x = i - dt0*uu[IX(i,j)], y = j - dt0*vv[IX(i,j)];
-    x = Math.min(Math.max(x, .5), N+.5); y = Math.min(Math.max(y, .5), N+.5);
-    const i0 = x|0, j0 = y|0, s1 = x-i0, t1 = y-j0, s0 = 1-s1, t0 = 1-t1;
-    d[IX(i,j)] = s0*(t0*d0[IX(i0,j0)] + t1*d0[IX(i0,j0+1)]) + s1*(t0*d0[IX(i0+1,j0)] + t1*d0[IX(i0+1,j0+1)]);
-  }
-  setBnd(b, d);
-}
-function project(uu, vv, p, div) {
-  const h = 1/N;
-  for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++) {
-    div[IX(i,j)] = -.5*h*(uu[IX(i+1,j)]-uu[IX(i-1,j)]+vv[IX(i,j+1)]-vv[IX(i,j-1)]);
-    p[IX(i,j)] = 0;
-  }
-  setBnd(0, div); setBnd(0, p); linSolve(0, p, div, 1, 4);
-  for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++) {
-    uu[IX(i,j)] -= .5*(p[IX(i+1,j)]-p[IX(i-1,j)])/h;
-    vv[IX(i,j)] -= .5*(p[IX(i,j+1)]-p[IX(i,j-1)])/h;
-  }
-  setBnd(1, uu); setBnd(2, vv);
-}
+let tilt = 0, targetTilt = 0;           // radians; box rotates, gravity stays "down" on screen
+const GRAV = 30, DT = 1/60, R = 0.45;   // R = particle radius in cells
+
 function step() {
-  // velocity
-  [u0, u] = [u, u0]; diffuse(1, u, u0, visc);
-  [v0, v] = [v, v0]; diffuse(2, v, v0, visc);
-  project(u, v, u0, v0);
-  [u0, u] = [u, u0]; [v0, v] = [v, v0];
-  advect(1, u, u0, u0, v0); advect(2, v, v0, u0, v0);
-  project(u, v, u0, v0);
-  // dye
-  for (let c = 0; c < 3; c++) {
-    [dye0[c], dye[c]] = [dye[c], dye0[c]]; diffuse(0, dye[c], dye0[c], diff);
-    [dye0[c], dye[c]] = [dye[c], dye0[c]]; advect(0, dye[c], dye0[c], u, v);
-    for (let k = 0; k < SIZE; k++) dye[c][k] *= 0.995; // slowly fade
-  }
-}
+  tilt += (targetTilt - tilt) * 0.2;
+  // gravity in the box's own frame: screen-down rotated by -tilt
+  const gx = -Math.sin(tilt) * GRAV, gy = Math.cos(tilt) * GRAV;
+  for (const p of ps) { p.vx += gx*DT; p.vy += gy*DT; }
 
-// --- cute pastel palette ---
-const palette = [[255,154,190],[160,210,255],[180,240,200],[255,220,150],[205,180,255]];
-let colorIdx = 0, hueT = 0;
-function currentColor() {
-  hueT += 0.01;
-  const a = palette[Math.floor(hueT) % palette.length], b = palette[(Math.floor(hueT)+1) % palette.length], f = hueT % 1;
-  return a.map((x, k) => (x + (b[k]-x)*f) / 255);
-}
-function addSplat(gx, gy, fx, fy, col, r = 4) {
-  for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
-    const x = Math.round(gx)+i, y = Math.round(gy)+j;
-    if (x < 1 || x > N || y < 1 || y > N) continue;
-    const w = Math.exp(-(i*i+j*j)/(r*r*.5));
-    u[IX(x,y)] += fx*w; v[IX(x,y)] += fy*w;
-    for (let c = 0; c < 3; c++) dye[c][IX(x,y)] = Math.min(1.2, dye[c][IX(x,y)] + col[c]*w*0.9);
-  }
-}
-
-// --- rendering: draw grid into small ImageData, let CSS smooth-scale it ---
-const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
-canvas.width = N; canvas.height = N;
-canvas.style.imageRendering = 'auto';
-const img = ctx.createImageData(N, N);
-const bg = [255,247,242];
-function render() {
-  for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++) {
-    const k = IX(i,j), o = 4*((i-1) + (j-1)*N);
-    const amt = Math.min(1, dye[0][k] + dye[1][k] + dye[2][k]);
-    const total = dye[0][k] + dye[1][k] + dye[2][k] + 1e-6;
-    for (let c = 0; c < 3; c++) {
-      const tint = 255 * dye[c][k] / total * 1.6; // normalized color of the dye
-      img.data[o+c] = bg[c]*(1-amt) + Math.min(255, tint + 60)*amt;
+  // neighbour push via a spatial hash of 1-cell buckets
+  const buckets = new Map();
+  ps.forEach((p, i) => {
+    const key = (p.x|0) + (p.y|0)*64;
+    (buckets.get(key) || buckets.set(key, []).get(key)).push(i);
+  });
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i], cx = a.x|0, cy = a.y|0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const b_ = buckets.get((cx+dx) + (cy+dy)*64); if (!b_) continue;
+      for (const j of b_) {
+        if (j <= i) continue;
+        const b = ps[j]; let ddx = b.x - a.x, ddy = b.y - a.y;
+        let d2 = ddx*ddx + ddy*ddy; const min = 2*R;
+        if (d2 >= min*min) continue;
+        if (d2 < 1e-6) { ddx = Math.random()-.5; ddy = Math.random()-.5; d2 = ddx*ddx+ddy*ddy; }
+        const d = Math.sqrt(d2), push = (min - d) * 0.5, nx = ddx/d, ny = ddy/d;
+        a.x -= nx*push; a.y -= ny*push; b.x += nx*push; b.y += ny*push;
+        // damp relative velocity along the normal (keeps it liquid, not bouncy)
+        const rv = (b.vx-a.vx)*nx + (b.vy-a.vy)*ny;
+        if (rv < 0) { const imp = rv*0.5; a.vx += nx*imp; a.vy += ny*imp; b.vx -= nx*imp; b.vy -= ny*imp; }
+      }
     }
-    img.data[o+3] = 255;
+  }
+  for (const p of ps) {
+    p.x += p.vx*DT; p.y += p.vy*DT;
+    p.vx *= 0.995; p.vy *= 0.995;
+    if (p.x < R)   { p.x = R;   p.vx *= -0.3; }
+    if (p.x > G-R) { p.x = G-R; p.vx *= -0.3; }
+    if (p.y < R)   { p.y = R;   p.vy *= -0.3; }
+    if (p.y > G-R) { p.y = G-R; p.vy *= -0.3; }
+  }
+}
+
+function render() {
+  const count = new Uint8Array(G*G);
+  for (const p of ps) count[(p.x|0) + (p.y|0)*G]++;
+  for (let i = 0; i < G*G; i++) {
+    const c = count[i], o = i*4;
+    let col;
+    if (c === 0) col = [43, 40, 66];                         // empty tank
+    else {
+      const x = i % G, y = (i / G) | 0;
+      const above = y > 0 ? count[i-G] : 9;
+      if (above === 0) col = [140, 220, 255];      // light surface/foam pixel
+      else col = c > 3 ? [52, 120, 220] : [80, 165, 240];   // deeper = darker blue
+    }
+    img.data[o] = col[0]; img.data[o+1] = col[1]; img.data[o+2] = col[2]; img.data[o+3] = 255;
   }
   ctx.putImageData(img, 0, 0);
+  box.style.transform = `rotate(${-tilt}rad)`;
 }
 
-// --- input ---
-let down = false, last = null;
-function toGrid(e) {
-  const r = canvas.getBoundingClientRect();
-  return [((e.clientX - r.left) / r.width) * N + 1, ((e.clientY - r.top) / r.height) * N + 1];
-}
-canvas.addEventListener('pointerdown', e => { down = true; last = toGrid(e); canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup', () => { down = false; last = null; });
-canvas.addEventListener('pointermove', e => {
-  if (!down) return;
-  const p = toGrid(e);
-  if (last) addSplat(p[0], p[1], (p[0]-last[0])*0.5, (p[1]-last[1])*0.5, currentColor());
-  last = p;
+// --- controls ---
+let dragging = false, startX = 0, startTilt = 0, moved = false;
+const MAX = Math.PI/2.2;
+const clamp = v => Math.max(-MAX, Math.min(MAX, v));
+addEventListener('pointerdown', e => { if (e.target.tagName === 'BUTTON') return; dragging = true; moved = false; startX = e.clientX; startTilt = targetTilt; });
+addEventListener('pointermove', e => {
+  if (!dragging) return;
+  if (Math.abs(e.clientX - startX) > 4) moved = true;
+  targetTilt = clamp(startTilt - (e.clientX - startX) / 200);
 });
-document.getElementById('clear').onclick = () => { [u,v,u0,v0,...dye,...dye0].forEach(a => a.fill(0)); };
-function splash() {
-  for (let n = 0; n < 5; n++) {
-    const ang = Math.random()*Math.PI*2;
-    addSplat(10 + Math.random()*(N-20), 10 + Math.random()*(N-20), Math.cos(ang)*6, Math.sin(ang)*6, palette[n].map(x => x/255), 6);
-  }
-}
-document.getElementById('splash').onclick = splash;
+addEventListener('pointerup', e => {
+  if (dragging && !moved && e.target === canvas) shake();
+  dragging = false;
+});
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  targetTilt = clamp(targetTilt + 0.15);
+  if (e.key === 'ArrowRight') targetTilt = clamp(targetTilt - 0.15);
+  if (e.key === ' ') shake();
+});
+function shake() { for (const p of ps) { p.vx += (Math.random()-.5)*14; p.vy -= Math.random()*14; } }
+document.getElementById('level').onclick = () => targetTilt = 0;
+document.getElementById('more').onclick = () => { if (ps.length < 400) addWater(30); };
+document.getElementById('less').onclick = () => ps.splice(0, Math.min(30, ps.length));
 
-// gentle idle swirl so it's never empty
-let t = 0;
-function loop() {
-  t++;
-  if (t % 90 === 0 && !down) {
-    const ang = t * 0.03;
-    addSplat(N/2 + Math.cos(ang)*N/4, N/2 + Math.sin(ang)*N/4, -Math.sin(ang)*4, Math.cos(ang)*4, currentColor(), 5);
-  }
-  step(); render();
-  requestAnimationFrame(loop);
-}
-splash();
-loop();
+(function loop() { step(); render(); requestAnimationFrame(loop); })();
 </script>
 </body>
 </html>
