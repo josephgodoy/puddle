@@ -12,12 +12,18 @@
   p { margin:0; font-size:13px; opacity:.75; text-align:center; padding:0 16px; }
   button { font:inherit; font-size:13px; background:#3a3557; color:#cfc8ff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; margin:0 3px; }
   button:hover { background:#4b4570; }
+  button[aria-pressed="true"] { background:#6a6299; }
+  label { font-size:13px; display:flex; align-items:center; gap:8px; }
+  input[type=range] { accent-color:#8cdcff; width:160px; }
+  #temp-val { display:inline-block; width:5ch; text-align:right; }
+  html.bw { filter:grayscale(1); }
 </style>
 </head>
 <body>
 <div id="box"><canvas id="c" width="20" height="20"></canvas></div>
 <p>drag left/right (or ← →) to tilt · tap the box to shake</p>
-<div><button id="level">level</button><button id="more">+ water</button><button id="less">− water</button></div>
+<div><button id="level">level</button><button id="more">+ water</button><button id="less">− water</button><button id="bw" aria-pressed="false">b&amp;w</button></div>
+<label for="temp">temp <input id="temp" type="range" min="-20" max="120" value="20"><span id="temp-val">20°C</span></label>
 <script>
 // 20x20 pixel tank. Water is a bunch of particles; each frame they fall under a
 // gravity vector you can tilt, push each other apart, and get drawn into the grid.
@@ -25,8 +31,13 @@ const G = 20;
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d'), box = document.getElementById('box');
 const img = ctx.createImageData(G, G);
 let ps = [];
+// Particle states. Below 0°C water freezes into ice, which moves as one rigid block;
+// at 100°C and above it boils into steam, which rises.
+const WATER = 0, ICE = 1, STEAM = 2;
+let temp = 20;
+let ice = { vx: 0, vy: 0 };            // shared velocity of the ice block
 function addWater(n) {
-  for (let k = 0; k < n; k++) ps.push({ x: 2 + Math.random()*16, y: 1 + Math.random()*6, vx: 0, vy: 0 });
+  for (let k = 0; k < n; k++) ps.push({ x: 2 + Math.random()*16, y: 1 + Math.random()*6, vx: 0, vy: 0, s: WATER });
 }
 addWater(260);
 
@@ -37,7 +48,26 @@ function step() {
   tilt += (targetTilt - tilt) * 0.2;
   // gravity in the box's own frame: screen-down rotated by -tilt
   const gx = -Math.sin(tilt) * GRAV, gy = Math.cos(tilt) * GRAV;
-  for (const p of ps) { p.vx += gx*DT; p.vy += gy*DT; }
+
+  // phase changes, faster the further past the threshold
+  for (const p of ps) {
+    const r = Math.random();
+    if (p.s === WATER) {
+      if (temp < 0 && r < 0.004 - temp*0.002) { p.s = ICE; }
+      else if (temp >= 100 && r < 0.004 + (temp-100)*0.002) { p.s = STEAM; p.vy -= 3; }
+    } else if (p.s === ICE) {
+      if (temp > 0 && r < 0.002 + temp*0.0008) { p.s = WATER; p.vx = ice.vx; p.vy = ice.vy; }
+    } else if (temp < 100 && r < 0.003 + (100-temp)*0.0004) { p.s = WATER; }
+  }
+
+  for (const p of ps) {
+    if (p.s === WATER) { p.vx += gx*DT; p.vy += gy*DT; }
+    else if (p.s === STEAM) {
+      p.vx += -gx*0.25*DT + (Math.random()-.5)*0.6;
+      p.vy += -gy*0.25*DT + (Math.random()-.5)*0.6;
+    }
+  }
+  ice.vx += gx*DT; ice.vy += gy*DT;
 
   // neighbour push via a spatial hash of 1-cell buckets
   const buckets = new Map();
@@ -51,19 +81,42 @@ function step() {
       const b_ = buckets.get((cx+dx) + (cy+dy)*64); if (!b_) continue;
       for (const j of b_) {
         if (j <= i) continue;
-        const b = ps[j]; let ddx = b.x - a.x, ddy = b.y - a.y;
+        const b = ps[j];
+        const aIce = a.s === ICE, bIce = b.s === ICE;
+        if (aIce && bIce) continue;              // ice is one rigid piece
+        let ddx = b.x - a.x, ddy = b.y - a.y;
         let d2 = ddx*ddx + ddy*ddy; const min = 2*R;
         if (d2 >= min*min) continue;
         if (d2 < 1e-6) { ddx = Math.random()-.5; ddy = Math.random()-.5; d2 = ddx*ddx+ddy*ddy; }
         const d = Math.sqrt(d2), push = (min - d) * 0.5, nx = ddx/d, ny = ddy/d;
-        a.x -= nx*push; a.y -= ny*push; b.x += nx*push; b.y += ny*push;
+        // ice is too heavy for single particles to move, so the other side takes the whole push
+        const ka = aIce ? 0 : bIce ? 2 : 1, kb = bIce ? 0 : aIce ? 2 : 1;
+        a.x -= nx*push*ka; a.y -= ny*push*ka; b.x += nx*push*kb; b.y += ny*push*kb;
         // damp relative velocity along the normal (keeps it liquid, not bouncy)
-        const rv = (b.vx-a.vx)*nx + (b.vy-a.vy)*ny;
-        if (rv < 0) { const imp = rv*0.5; a.vx += nx*imp; a.vy += ny*imp; b.vx -= nx*imp; b.vy -= ny*imp; }
+        const avx = aIce ? ice.vx : a.vx, avy = aIce ? ice.vy : a.vy;
+        const bvx = bIce ? ice.vx : b.vx, bvy = bIce ? ice.vy : b.vy;
+        const rv = (bvx-avx)*nx + (bvy-avy)*ny;
+        if (rv < 0) { const imp = rv*0.5; a.vx += nx*imp*ka; a.vy += ny*imp*ka; b.vx -= nx*imp*kb; b.vy -= ny*imp*kb; }
       }
     }
   }
+  // move the ice block as one piece, then push the whole block back inside the walls
+  let x0 = G, x1 = 0, y0 = G, y1 = 0, any = false;
   for (const p of ps) {
+    if (p.s !== ICE) continue;
+    any = true; p.x += ice.vx*DT; p.y += ice.vy*DT;
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  if (any) {
+    const shiftX = x0 < R ? R - x0 : x1 > G-R ? G-R - x1 : 0;
+    const shiftY = y0 < R ? R - y0 : y1 > G-R ? G-R - y1 : 0;
+    for (const p of ps) if (p.s === ICE) { p.x += shiftX; p.y += shiftY; }
+    if (shiftX) ice.vx *= -0.1;
+    if (shiftY) { ice.vy *= -0.1; ice.vx *= 0.97; }   // a little friction on the floor
+  } else { ice.vx = ice.vy = 0; }
+
+  for (const p of ps) {
+    if (p.s === ICE) continue;
     p.x += p.vx*DT; p.y += p.vy*DT;
     p.vx *= 0.995; p.vy *= 0.995;
     if (p.x < R)   { p.x = R;   p.vx *= -0.3; }
@@ -74,12 +127,16 @@ function step() {
 }
 
 function render() {
-  const count = new Uint8Array(G*G);
-  for (const p of ps) count[(p.x|0) + (p.y|0)*G]++;
+  const count = new Uint8Array(G*G), iceN = new Uint8Array(G*G), steamN = new Uint8Array(G*G);
+  for (const p of ps) {
+    const k = Math.min(G-1, p.x|0) + Math.min(G-1, p.y|0)*G;
+    if (p.s === ICE) iceN[k]++; else if (p.s === STEAM) steamN[k]++; else count[k]++;
+  }
   for (let i = 0; i < G*G; i++) {
     const c = count[i], o = i*4;
     let col;
-    if (c === 0) col = [43, 40, 66];                         // empty tank
+    if (iceN[i] > c) col = (i >= G && iceN[i-G] === 0) ? [235, 248, 255] : [190, 225, 245];  // ice, frosty top
+    else if (c === 0) col = steamN[i] ? (steamN[i] > 1 ? [150, 145, 180] : [100, 96, 130]) : [43, 40, 66];  // steam / empty
     else {
       const x = i % G, y = (i / G) | 0;
       const above = y > 0 ? count[i-G] : 9;
@@ -96,7 +153,7 @@ function render() {
 let dragging = false, startX = 0, startTilt = 0, moved = false;
 const MAX = Math.PI/2.2;
 const clamp = v => Math.max(-MAX, Math.min(MAX, v));
-addEventListener('pointerdown', e => { if (e.target.tagName === 'BUTTON') return; dragging = true; moved = false; startX = e.clientX; startTilt = targetTilt; });
+addEventListener('pointerdown', e => { if (e.target.closest('button, label')) return; dragging = true; moved = false; startX = e.clientX; startTilt = targetTilt; });
 addEventListener('pointermove', e => {
   if (!dragging) return;
   if (Math.abs(e.clientX - startX) > 4) moved = true;
@@ -111,7 +168,11 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') targetTilt = clamp(targetTilt - 0.15);
   if (e.key === ' ') shake();
 });
-function shake() { for (const p of ps) { p.vx += (Math.random()-.5)*14; p.vy -= Math.random()*14; } }
+function shake() { ice.vx += (Math.random()-.5)*10; ice.vy -= Math.random()*6; for (const p of ps) { p.vx += (Math.random()-.5)*14; p.vy -= Math.random()*14; } }
+const tempIn = document.getElementById('temp'), tempVal = document.getElementById('temp-val');
+tempIn.oninput = () => { temp = +tempIn.value; tempVal.textContent = temp + '°C'; };
+const bw = document.getElementById('bw');
+bw.onclick = () => bw.setAttribute('aria-pressed', document.documentElement.classList.toggle('bw'));
 document.getElementById('level').onclick = () => targetTilt = 0;
 document.getElementById('more').onclick = () => { if (ps.length < 400) addWater(30); };
 document.getElementById('less').onclick = () => ps.splice(0, Math.min(30, ps.length));
