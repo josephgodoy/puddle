@@ -5,25 +5,108 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Puddle</title>
 <style>
-  html,body { margin:0; height:100%; background:#1d1b2e; color:#cfc8ff; font-family: ui-monospace, Menlo, monospace; overflow:hidden; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; touch-action:none; user-select:none; }
-  #box { width:min(62vw, 55vh); margin:8vh 0; aspect-ratio:1; transition:transform .08s linear; }
-  canvas { width:100%; height:100%; image-rendering:pixelated; border-radius:6px; box-shadow:0 0 0 6px #3a3557, 0 10px 40px #0008; cursor:grab; }
-  p { margin:0; font-size:13px; opacity:.75; text-align:center; padding:0 16px; }
-  button { font:inherit; font-size:13px; background:#3a3557; color:#cfc8ff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; margin:0 3px; }
-  button:hover { background:#4b4570; }
-  button[aria-pressed="true"] { background:#6a6299; }
-  label { font-size:13px; display:flex; align-items:center; gap:8px; }
-  input[type=range] { accent-color:#8cdcff; width:160px; }
-  #temp-val { display:inline-block; width:5ch; text-align:right; }
-  html.bw { filter:grayscale(1); }
+  :root {
+    --paper: #f3f1ea; --ink: #1c1c1a; --muted: #6d6b63; --rule: #1c1c1a26;
+    --frame: 3px; --base: 9px;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html { background: var(--paper); color: var(--ink); font: 15px/1.45 var(--sans); }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; user-select: none; -webkit-user-select: none; }
+  html.bw { filter: grayscale(1); }
+
+  main {
+    display: grid; gap: 8px 56px; padding: 32px 24px; align-items: start;
+    grid-template-columns: min(76vh, 54vw) minmax(260px, 330px);
+    grid-template-areas: "stage head" "stage panel";
+  }
+  header { grid-area: head; align-self: end; }
+  .stage { grid-area: stage; aspect-ratio: 1; display: grid; place-items: center; touch-action: none; }
+  .panel { grid-area: panel; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: min(92vw, 60vh); grid-template-areas: "head" "stage" "panel"; padding: 24px 16px 40px; }
+  }
+
+  h1 { font: 400 52px/1 var(--serif); letter-spacing: -0.015em; margin: 0 0 10px; }
+  .lede { margin: 0 0 20px; color: var(--muted); max-width: 30ch; }
+
+  /* the tank: a square inside a stage big enough for it to turn in */
+  #box { position: relative; width: 70%; aspect-ratio: 1; }
+  canvas {
+    display: block; box-sizing: border-box; width: 100%; height: 100%; image-rendering: pixelated; cursor: grab;
+    border: var(--frame) solid var(--ink); border-bottom-width: var(--base);
+  }
+  .ruler { position: absolute; left: calc(100% + 5px); top: var(--frame); bottom: var(--base); width: 34px; font: 10px/1 var(--mono); color: var(--muted); }
+  .ruler i { position: absolute; left: 0; width: 5px; height: 1px; background: var(--ink); }
+  .ruler i.major { width: 10px; }
+  .ruler span { position: absolute; left: 14px; transform: translateY(-50%); white-space: nowrap; }
+
+  dl { margin: 0 0 22px; border-top: 1px solid var(--ink); }
+  dl div { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; font: 15px var(--mono); font-variant-numeric: tabular-nums; }
+
+  .temp { margin-bottom: 24px; }
+  .temp label { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); }
+  .temp output { font: 15px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+  input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 4px 0 0; background: transparent; cursor: pointer; --t: 10px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--ink); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--t); height: 22px; margin-top: -10px; background: var(--ink); border: 0; border-radius: 0; }
+  input[type=range]::-moz-range-track { height: 2px; background: var(--ink); }
+  input[type=range]::-moz-range-thumb { width: var(--t); height: 22px; background: var(--ink); border: 0; border-radius: 0; }
+  .scale { position: relative; height: 34px; font: 11px/1 var(--mono); color: var(--muted); --t: 10px; }
+  .scale span { position: absolute; top: 0; transform: translateX(-50%); text-align: center; white-space: nowrap;
+    left: calc(var(--t) / 2 + (100% - var(--t)) * var(--p)); }
+  .scale span::before { content: ""; display: block; width: 1px; height: 5px; margin: 0 auto 4px; background: var(--ink); }
+  .scale em { display: block; margin-top: 3px; font: italic 12px var(--serif); color: var(--ink); }
+
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  button { font: 13px var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; padding: 7px 12px; cursor: pointer; }
+  button:hover { background: #1c1c1a0f; }
+  button:active, button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .hint { margin: 0; font-size: 13px; color: var(--muted); max-width: 34ch; }
+  button.toggle { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding: 0; border: 0; background: none; color: var(--muted); }
+  button.toggle::before { content: ""; width: 11px; height: 11px; box-sizing: border-box; border: 1px solid var(--ink); }
+  button.toggle[aria-pressed="true"] { background: none; color: var(--ink); }
+  button.toggle[aria-pressed="true"]::before { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
+  kbd { font: 12px var(--mono); border: 1px solid var(--rule); padding: 0 4px; }
 </style>
 </head>
 <body>
-<div id="box"><canvas id="c" width="20" height="20"></canvas></div>
-<p>drag left/right (or ← →) to tilt · tap the box to shake</p>
-<div><button id="level">level</button><button id="more">+ water</button><button id="less">− water</button><button id="bw" aria-pressed="false">b&amp;w</button></div>
-<label for="temp">temp <input id="temp" type="range" min="-20" max="120" value="20"><span id="temp-val">20°C</span></label>
+<main>
+  <header>
+    <h1>Puddle</h1>
+    <p class="lede">A tank of water 40&nbsp;cm across, simulated as particles and drawn at 20&nbsp;×&nbsp;20 pixels.</p>
+  </header>
+  <div class="stage">
+    <div id="box">
+      <canvas id="c" width="20" height="20" aria-label="Water tank"></canvas>
+      <div class="ruler" id="ruler" aria-hidden="true"></div>
+    </div>
+  </div>
+  <section class="panel">
+    <dl>
+      <div><dt>Tilt</dt><dd id="r-tilt">Level</dd></div>
+      <div><dt>Fill height</dt><dd id="r-fill">–</dd></div>
+      <div><dt>Frozen</dt><dd id="r-ice">0 %</dd></div>
+      <div><dt>Boiled off</dt><dd id="r-steam">0 %</dd></div>
+    </dl>
+    <div class="temp">
+      <label for="temp">Temperature <output id="temp-val" for="temp">20 °C</output></label>
+      <input id="temp" type="range" min="-20" max="120" value="20">
+      <div class="scale" aria-hidden="true">
+        <span style="--p:0">−20</span><span style="--p:.142857">0<em>freezes</em></span><span style="--p:.5">50</span><span style="--p:.857143">100<em>boils</em></span><span style="--p:1">120</span>
+      </div>
+    </div>
+    <div class="buttons">
+      <button id="level">Level</button><button id="more">Add water</button><button id="less">Remove water</button>
+    </div>
+    <p class="hint">Drag sideways or press <kbd>←</kbd> <kbd>→</kbd> to tilt. Tap the tank or press <kbd>Space</kbd> to shake.</p>
+    <button id="bw" class="toggle" aria-pressed="false">Black and white</button>
+  </section>
+</main>
 <script>
 // 20x20 pixel tank of water, simulated as particles with "double density relaxation"
 // (Clavet, Beaudoin & Poulin 2005): every particle pushes on its neighbours to keep the local
@@ -111,6 +194,22 @@ function phaseChanges() {
   }
 }
 
+// The glass has no particles behind it, so water beside it would look too thin to the solver and
+// get packed in tighter, leaving the surface low at the walls. Instead each wall counts as if the
+// water carried on past it. This table holds that density, by distance to where the imaginary
+// water starts (computed once, by integrating the smoothing kernel over the half-plane).
+const WALL_N = 36, wallRho = new Float32Array(WALL_N + 1);
+(() => {
+  const n0 = REST / (Math.PI * H * H / 6), st = 0.03;   // particles per pixel² that gives REST
+  for (let k = 0; k <= WALL_N; k++) {
+    const a = k / WALL_N * H; let s2 = 0;
+    for (let x = -H; x <= -a; x += st) for (let y = -H; y <= H; y += st) {
+      const r = Math.hypot(x, y); if (r < H) s2 += (1 - r / H) ** 2;
+    }
+    wallRho[k] = n0 * s2 * st * st;
+  }
+})();
+
 const buckets = new Map();
 const pairI = [], pairJ = [];
 function substep(W, A) {
@@ -174,6 +273,10 @@ function substep(W, A) {
     }
   }
   for (const p of ps) {
+    if (p.s === WATER) for (const w of [p.x, G - p.x, p.y, G - p.y]) {
+      const a = w + WALL;                                 // imaginary water starts WALL behind the glass
+      if (a < H) p.rho += wallRho[Math.round(a / H * WALL_N)];
+    }
     p.P = p.s === STEAM ? GAS * p.rho : STIFF * Math.max(p.rho - REST, -COHESION * REST);
     p.PN = NEAR * p.rhoNear;
   }
@@ -238,47 +341,81 @@ function substep(W, A) {
 }
 
 // Smooth the particles onto the grid, so the water reads as a solid body with a clean surface.
-const SPLAT = [1.0, 1.0, 1.6];           // steam is spread wider, so it reads as a haze
-const fields = [new Float32Array(G*G), new Float32Array(G*G), new Float32Array(G*G)];
+const PAL = {
+  empty: [233, 231, 223],                                  // the lit inside of the tank
+  surface: [118, 182, 222], water: [58, 136, 196], deep: [30, 92, 150],
+  ice: [196, 224, 238], frost: [250, 252, 253],
+  steam: [244, 243, 238], steamDense: [255, 255, 255],
+};
+const SPLAT = [1.0, 1.0, 2.2];           // steam is spread wider, so it reads as a haze
+const fields = [new Float32Array(G*G), new Float32Array(G*G), new Float32Array(G*G)], solidF = new Float32Array(G*G);
 function render() {
   for (const f of fields) f.fill(0);
-  for (const p of ps) {
-    const f = fields[p.s], R = SPLAT[p.s];
-    for (let cy = Math.floor(p.y - R); cy <= Math.floor(p.y + R); cy++) {
-      if (cy < 0 || cy >= G) continue;
-      for (let cx = Math.floor(p.x - R); cx <= Math.floor(p.x + R); cx++) {
-        if (cx < 0 || cx >= G) continue;
-        const d = Math.hypot(cx + 0.5 - p.x, cy + 0.5 - p.y) / R;
+  const splat = (f, R, px, py) => {
+    for (let cy = Math.max(0, Math.floor(py - R)); cy <= Math.min(G - 1, Math.floor(py + R)); cy++)
+      for (let cx = Math.max(0, Math.floor(px - R)); cx <= Math.min(G - 1, Math.floor(px + R)); cx++) {
+        const d = Math.hypot(cx + 0.5 - px, cy + 0.5 - py) / R;
         if (d < 1) f[cx + cy*G] += (1 - d) * (1 - d);
       }
-    }
+  };
+  for (const p of ps) {
+    const f = fields[p.s], R = SPLAT[p.s];
+    // near a wall, also add the particle's mirror image, so the water meets the glass flat
+    // instead of thinning out where the smoothing runs out of neighbours
+    const xs = [p.x], ys = [p.y];
+    if (p.x < R) xs.push(-p.x); else if (p.x > G - R) xs.push(2*G - p.x);
+    if (p.y < R) ys.push(-p.y); else if (p.y > G - R) ys.push(2*G - p.y);
+    for (const x of xs) for (const y of ys) splat(f, R, x, y);
   }
   const [wF, iF, sF] = fields, TH = 0.28;
+  for (let i = 0; i < G*G; i++) solidF[i] = wF[i] + iF[i];
   // which way is "up" in the box right now, for finding the surface and the depth
   const g = Math.hypot(gx, gy), ux = -gx / g, uy = -gy / g;
-  const at = (f, x, y) => { x = Math.floor(x); y = Math.floor(y); return x < 0 || y < 0 || x >= G || y >= G ? 0 : f[x + y*G]; };
-  const depth = (f, x, y) => { let k = 1; while (k <= 3 && at(f, x + 0.5 + ux*k, y + 0.5 + uy*k) >= TH) k++; return k - 1; };
+  // the field between pixel centres (bilinear), so depth bands follow a tilted surface evenly
+  const cell = (f, x, y) => x < 0 || y < 0 || x >= G || y >= G ? 0 : f[x + y*G];
+  const at = (f, x, y) => {
+    x -= 0.5; y -= 0.5;
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    return (cell(f, x0, y0) * (1-fx) + cell(f, x0+1, y0) * fx) * (1-fy) + (cell(f, x0, y0+1) * (1-fx) + cell(f, x0+1, y0+1) * fx) * fy;
+  };
+  // how far up (against gravity) from this pixel's centre the water or ice goes, in pixels, up to 3
+  const depth = (x, y) => { let k = 0.5; while (k <= 3 && at(solidF, x + 0.5 + ux*k, y + 0.5 + uy*k) >= TH) k += 0.5; return k - 0.5; };
+  let solid = 0;
   for (let i = 0; i < G*G; i++) {
     const x = i % G, y = (i / G) | 0, o = i*4;
     let col;
-    if (iF[i] >= TH && iF[i] >= wF[i]) col = depth(iF, x, y) === 0 ? [235, 248, 255] : [190, 225, 245];   // ice, frosty top
+    if (iF[i] >= TH && iF[i] >= wF[i]) { col = depth(x, y) < 1 ? PAL.frost : PAL.ice; solid++; }
     else if (wF[i] >= TH) {
-      const d = depth(wF, x, y);
-      col = d === 0 ? [140, 220, 255] : d < 3 ? [80, 165, 240] : [52, 120, 220];   // surface, then darker with depth
+      const d = depth(x, y);
+      col = d < 1 ? PAL.surface : d < 3 ? PAL.water : PAL.deep;   // darker with depth
+      solid++;
     }
-    else if (sF[i] >= 0.25) col = sF[i] > 0.88 ? [150, 145, 180] : [100, 96, 130];  // steam
-    else col = [43, 40, 66];                                                         // empty tank
+    else if (sF[i] >= 0.5) col = sF[i] > 1.65 ? PAL.steamDense : PAL.steam;
+    else col = PAL.empty;
     img.data[o] = col[0]; img.data[o+1] = col[1]; img.data[o+2] = col[2]; img.data[o+3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   box.style.transform = `rotate(${-tilt}rad)`;
+
+  // readouts: each pixel is 2 cm, so the water and ice cover solid/20 rows of 2 cm
+  const deg = Math.round(-tilt * 180 / Math.PI);
+  let nIce = 0, nSteam = 0;
+  for (const p of ps) { if (p.s === ICE) nIce++; else if (p.s === STEAM) nSteam++; }
+  const pct = n => ps.length ? Math.round(100 * n / ps.length) + ' %' : '–';
+  show('r-tilt', deg === 0 ? 'Level' : `${Math.abs(deg)}° ${deg > 0 ? 'clockwise' : 'anticlockwise'}`);
+  show('r-fill', (solid / G * 2).toFixed(1) + ' cm');
+  show('r-ice', pct(nIce));
+  show('r-steam', pct(nSteam));
 }
+const shown = {};
+function show(id, text) { if (shown[id] !== text) document.getElementById(id).textContent = shown[id] = text; }
+const minus = n => String(n).replace('-', '−');
 
 // --- controls ---
 let dragging = false, startX = 0, startTilt = 0, moved = false;
 const MAX = Math.PI/2.2;
 const clamp = v => Math.max(-MAX, Math.min(MAX, v));
-addEventListener('pointerdown', e => { if (e.target.closest('button, label')) return; dragging = true; moved = false; startX = e.clientX; startTilt = targetTilt; });
+addEventListener('pointerdown', e => { if (e.target.closest('button, label, input')) return; dragging = true; moved = false; startX = e.clientX; startTilt = targetTilt; });
 addEventListener('pointermove', e => {
   if (!dragging) return;
   if (Math.abs(e.clientX - startX) > 4) moved = true;
@@ -288,6 +425,7 @@ addEventListener('pointerup', e => {
   if (dragging && !moved && e.target === canvas) shake();
   dragging = false;
 });
+addEventListener('pointercancel', () => dragging = false);
 addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft')  targetTilt = clamp(targetTilt + 0.15);
   if (e.key === 'ArrowRight') targetTilt = clamp(targetTilt - 0.15);
@@ -300,7 +438,7 @@ function shake() {
   for (const p of ps) { p.vx += kx + (Math.random()-.5)*10; p.vy += ky + (Math.random()-.5)*10; }
 }
 const tempIn = document.getElementById('temp'), tempVal = document.getElementById('temp-val');
-tempIn.oninput = () => { temp = +tempIn.value; tempVal.textContent = temp + '°C'; };
+tempIn.oninput = () => { temp = +tempIn.value; tempVal.textContent = minus(temp) + ' °C'; };
 const bw = document.getElementById('bw');
 bw.onclick = () => bw.setAttribute('aria-pressed', document.documentElement.classList.toggle('bw'));
 document.getElementById('level').onclick = () => targetTilt = 0;
@@ -310,6 +448,14 @@ document.getElementById('less').onclick = () => {
   ps.sort((a, b) => (a.x*gx + a.y*gy) - (b.x*gx + b.y*gy));
   ps.splice(0, Math.min(30, ps.length));
 };
+
+// centimetre ruler beside the tank: a tick per pixel (2 cm), labels every 10 cm
+const ruler = document.getElementById('ruler');
+for (let i = 0; i <= G; i++) {
+  const cm = (G - i) * 2, major = cm % 10 === 0, top = (i / G * 100) + '%';
+  ruler.insertAdjacentHTML('beforeend', `<i class="${major ? 'major' : ''}" style="top:${top}"></i>` +
+    (major ? `<span style="top:${top}">${cm}${cm === 40 ? ' cm' : ''}</span>` : ''));
+}
 
 // Run the physics on a fixed 60 Hz clock, so the water moves at the same speed on any screen.
 let last = performance.now(), acc = 0;
