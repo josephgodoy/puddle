@@ -25,27 +25,53 @@
 <div><button id="level">level</button><button id="more">+ water</button><button id="less">− water</button><button id="bw" aria-pressed="false">b&amp;w</button></div>
 <label for="temp">temp <input id="temp" type="range" min="-20" max="120" value="20"><span id="temp-val">20°C</span></label>
 <script>
-// 20x20 pixel tank. Water is a bunch of particles; each frame they fall under a
-// gravity vector you can tilt, push each other apart, and get drawn into the grid.
+// 20x20 pixel tank of water, simulated as particles with "double density relaxation"
+// (Clavet, Beaudoin & Poulin 2005): every particle pushes on its neighbours to keep the local
+// density at a rest value. That gives the water pressure (it won't squash under its own weight),
+// a flat surface at rest, waves, splashes and droplets. The particles are then smoothed onto
+// the 20x20 grid for drawing.
 const G = 20;
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d'), box = document.getElementById('box');
 const img = ctx.createImageData(G, G);
-let ps = [];
-// Particle states. Below 0°C water freezes into ice, which moves as one rigid block;
-// at 100°C and above it boils into steam, which rises.
+
+// Scale: one pixel is 2 cm, so the tank is 40 cm across and gravity is 981/2 pixels/s².
+const GRAV = 490;
+const DT = 1/60, SUB = 8, H_DT = DT / SUB;   // fixed 60 Hz steps, each split into 8 substeps
+const H = 1.8;                               // how far a particle feels its neighbours, in pixels
+const REST = 1.9, STIFF = 20, NEAR = 5;      // rest density, pressure stiffness, near-pressure stiffness
+const COHESION = 0.06;                       // how hard water may pull on its neighbours (weak: real water barely does at this scale)
+const VISC_LIN = 0.3, VISC_QUAD = 0.01;        // viscosity on approaching neighbours
+const GAS = 6;                               // steam pressure (it has no rest density, so it spreads out)
+const WALL = 0.35;                           // particles keep this far from the walls
+const SPACING = 0.82;                        // lattice spacing when new water is poured in
+
+// Particle states. Below 0°C water freezes from its surface down, and melts from the outside in;
+// the ice is one rigid block, 8% lighter than water, so it floats. At 100°C and above water boils into steam bubbles
+// that rise out of the water and fill the space above it.
 const WATER = 0, ICE = 1, STEAM = 2;
+const MASS = [1, 0.92, 0.05];
 let temp = 20;
-let ice = { vx: 0, vy: 0 };            // shared velocity of the ice block
+let ps = [];
+let ice = { vx: 0, vy: 0 };            // velocity of the ice block (it slides, it doesn't turn)
+
+// Pour n particles into free spots of a lattice, nearest the top middle of the tank first.
 function addWater(n) {
-  for (let k = 0; k < n; k++) ps.push({ x: 2 + Math.random()*16, y: 1 + Math.random()*6, vx: 0, vy: 0, s: WATER });
+  const spots = [];
+  for (let r = 0, y = WALL; y <= G - WALL; r++, y += SPACING * 0.866)
+    for (let x = WALL + (r % 2) * SPACING / 2; x <= G - WALL; x += SPACING) {
+      if (ps.some(p => (p.x-x)**2 + (p.y-y)**2 < (SPACING*0.9)**2)) continue;
+      spots.push([x, y, (x - G/2)**2 + (y*2.5)**2]);
+    }
+  spots.sort((a, b) => a[2] - b[2]);
+  for (const [x, y] of spots.slice(0, n)) ps.push({ x, y, vx: 0, vy: 0, px: 0, py: 0, s: WATER, rho: REST, nearIce: false, covered: true, iceNb: 0 });
 }
 addWater(260);
 
 let tilt = 0, targetTilt = 0;           // radians; box rotates, gravity stays "down" on screen
 let tiltVel = 0;                        // rad/s; tilt follows targetTilt on a critically damped spring
-let spin = 0;                           // the box's angular velocity on screen last frame, rad/s
+let spin = 0;                           // the box's angular velocity on screen last step, rad/s
 const SPRING = 9;                       // spring stiffness (rad/s); lower = lazier, gentler box
-const GRAV = 30, DT = 1/60, R = 0.45;   // R = particle radius in cells
+let gx = 0, gy = GRAV;                  // gravity in the box's frame
 
 function step() {
   // a spring rather than a plain ease, so the box's spin speeds up and slows down smoothly
@@ -54,121 +80,194 @@ function step() {
   const dTilt = tiltVel * DT;
   tilt += dTilt;
   // gravity in the box's own frame: screen-down rotated by -tilt
-  const gx = -Math.sin(tilt) * GRAV, gy = Math.cos(tilt) * GRAV;
+  gx = -Math.sin(tilt) * GRAV; gy = Math.cos(tilt) * GRAV;
 
   // The box turns about its centre, so its walls sweep through the water. We simulate in the
   // box's frame, so that motion shows up as the rotating-frame forces: centrifugal (W²r),
   // Euler (from changes in spin, A×r) and Coriolis (2W×v). W is the box's spin on screen.
   const W = -dTilt / DT, A = (W - spin) / DT;
   spin = W;
-  const C = G / 2;
-  const frameAcc = (x, y, vx, vy) => {
-    const rx = x - C, ry = y - C;
-    return [W*W*rx + A*ry + 2*W*vy, W*W*ry - A*rx - 2*W*vx];
-  };
 
-  // phase changes, faster the further past the threshold
+  phaseChanges();
+  for (let k = 0; k < SUB; k++) substep(W, A);
+}
+
+function phaseChanges() {
+  let hadIce = ps.some(p => p.s === ICE);
   for (const p of ps) {
     const r = Math.random();
     if (p.s === WATER) {
-      if (temp < 0 && r < 0.004 - temp*0.002) { p.s = ICE; }
-      else if (temp >= 100 && r < 0.004 + (temp-100)*0.002) { p.s = STEAM; p.vy -= 3; }
-    } else if (p.s === ICE) {
-      if (temp > 0 && r < 0.002 + temp*0.0008) { p.s = WATER; p.vx = ice.vx; p.vy = ice.vy; }
-    } else if (temp < 100 && r < 0.003 + (100-temp)*0.0004) { p.s = WATER; }
-  }
-
-  let icx = 0, icy = 0, icn = 0;
-  for (const p of ps) {
-    if (p.s === ICE) { icx += p.x; icy += p.y; icn++; continue; }
-    const [fx, fy] = frameAcc(p.x, p.y, p.vx, p.vy);
-    p.vx += fx*DT; p.vy += fy*DT;
-    if (p.s === WATER) { p.vx += gx*DT; p.vy += gy*DT; }
-    else {
-      p.vx += -gx*0.25*DT + (Math.random()-.5)*0.6;
-      p.vy += -gy*0.25*DT + (Math.random()-.5)*0.6;
-    }
-  }
-  ice.vx += gx*DT; ice.vy += gy*DT;
-  if (icn) {   // the ice block slides without turning, so it feels the frame forces at its centre
-    const [fx, fy] = frameAcc(icx/icn, icy/icn, ice.vx, ice.vy);
-    ice.vx += fx*DT; ice.vy += fy*DT;
-  }
-
-  // neighbour push via a spatial hash of 1-cell buckets
-  const buckets = new Map();
-  ps.forEach((p, i) => {
-    const key = (p.x|0) + (p.y|0)*64;
-    (buckets.get(key) || buckets.set(key, []).get(key)).push(i);
-  });
-  for (let i = 0; i < ps.length; i++) {
-    const a = ps[i], cx = a.x|0, cy = a.y|0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const b_ = buckets.get((cx+dx) + (cy+dy)*64); if (!b_) continue;
-      for (const j of b_) {
-        if (j <= i) continue;
-        const b = ps[j];
-        const aIce = a.s === ICE, bIce = b.s === ICE;
-        if (aIce && bIce) continue;              // ice is one rigid piece
-        let ddx = b.x - a.x, ddy = b.y - a.y;
-        let d2 = ddx*ddx + ddy*ddy; const min = 2*R;
-        if (d2 >= min*min) continue;
-        if (d2 < 1e-6) { ddx = Math.random()-.5; ddy = Math.random()-.5; d2 = ddx*ddx+ddy*ddy; }
-        const d = Math.sqrt(d2), push = (min - d) * 0.5, nx = ddx/d, ny = ddy/d;
-        // ice is too heavy for single particles to move, so the other side takes the whole push
-        const ka = aIce ? 0 : bIce ? 2 : 1, kb = bIce ? 0 : aIce ? 2 : 1;
-        a.x -= nx*push*ka; a.y -= ny*push*ka; b.x += nx*push*kb; b.y += ny*push*kb;
-        // damp relative velocity along the normal (keeps it liquid, not bouncy)
-        const avx = aIce ? ice.vx : a.vx, avy = aIce ? ice.vy : a.vy;
-        const bvx = bIce ? ice.vx : b.vx, bvy = bIce ? ice.vy : b.vy;
-        const rv = (bvx-avx)*nx + (bvy-avy)*ny;
-        if (rv < 0) { const imp = rv*0.5; a.vx += nx*imp*ka; a.vy += ny*imp*ka; b.vx -= nx*imp*kb; b.vy -= ny*imp*kb; }
+      // ice forms where water meets the air, then grows from the ice already there
+      if (temp < 0 && (p.nearIce || !p.covered) && r < 0.01 - temp*0.003) {
+        p.s = ICE;
+        if (!hadIce) { ice.vx = p.vx; ice.vy = p.vy; hadIce = true; }
       }
-    }
-  }
-  // move the ice block as one piece, then push the whole block back inside the walls
-  let x0 = G, x1 = 0, y0 = G, y1 = 0, any = false;
-  for (const p of ps) {
-    if (p.s !== ICE) continue;
-    any = true; p.x += ice.vx*DT; p.y += ice.vy*DT;
-    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
-  }
-  if (any) {
-    const shiftX = x0 < R ? R - x0 : x1 > G-R ? G-R - x1 : 0;
-    const shiftY = y0 < R ? R - y0 : y1 > G-R ? G-R - y1 : 0;
-    for (const p of ps) if (p.s === ICE) { p.x += shiftX; p.y += shiftY; }
-    if (shiftX) ice.vx *= -0.1;
-    if (shiftY) { ice.vy *= -0.1; ice.vx *= 0.97; }   // a little friction on the floor
-  } else { ice.vx = ice.vy = 0; }
-
-  for (const p of ps) {
-    if (p.s === ICE) continue;
-    p.x += p.vx*DT; p.y += p.vy*DT;
-    p.vx *= 0.995; p.vy *= 0.995;
-    if (p.x < R)   { p.x = R;   p.vx *= -0.3; }
-    if (p.x > G-R) { p.x = G-R; p.vx *= -0.3; }
-    if (p.y < R)   { p.y = R;   p.vy *= -0.3; }
-    if (p.y > G-R) { p.y = G-R; p.vy *= -0.3; }
+      else if (temp >= 100 && r < 0.002 + (temp-100)*0.001) p.s = STEAM;
+    } else if (p.s === ICE) {
+      // exposed ice melts much faster than ice surrounded by more ice
+      const exposure = p.iceNb < 5 ? 1 : 0.1;
+      if (temp > 0 && r < (0.004 + temp*0.0016) * exposure) { p.s = WATER; p.vx = ice.vx; p.vy = ice.vy; }
+    } else if (temp < 100 && r < 0.003 + (100-temp)*0.0004) p.s = WATER;
   }
 }
 
-function render() {
-  const count = new Uint8Array(G*G), iceN = new Uint8Array(G*G), steamN = new Uint8Array(G*G);
+const buckets = new Map();
+const pairI = [], pairJ = [];
+function substep(W, A) {
+  const h = H_DT, C = G / 2, n = ps.length;
+  const frame = (x, y, vx, vy) => [W*W*(x-C) + A*(y-C) + 2*W*vy, W*W*(y-C) - A*(x-C) - 2*W*vx];
+
+  // 1. forces, then move every particle to where its velocity takes it
+  let icx = 0, icy = 0, icn = 0;
+  for (const p of ps) if (p.s === ICE) { icx += p.x; icy += p.y; icn++; }
+  if (icn) {
+    const [fx, fy] = frame(icx/icn, icy/icn, ice.vx, ice.vy);
+    ice.vx += (gx + fx) * h; ice.vy += (gy + fy) * h;
+  } else ice.vx = ice.vy = 0;
+  let tx = ice.vx * h, ty = ice.vy * h;               // how far the ice block moves this substep
   for (const p of ps) {
-    const k = Math.min(G-1, p.x|0) + Math.min(G-1, p.y|0)*G;
-    if (p.s === ICE) iceN[k]++; else if (p.s === STEAM) steamN[k]++; else count[k]++;
-  }
-  for (let i = 0; i < G*G; i++) {
-    const c = count[i], o = i*4;
-    let col;
-    if (iceN[i] > c) col = (i >= G && iceN[i-G] === 0) ? [235, 248, 255] : [190, 225, 245];  // ice, frosty top
-    else if (c === 0) col = steamN[i] ? (steamN[i] > 1 ? [150, 145, 180] : [100, 96, 130]) : [43, 40, 66];  // steam / empty
-    else {
-      const x = i % G, y = (i / G) | 0;
-      const above = y > 0 ? count[i-G] : 9;
-      if (above === 0) col = [140, 220, 255];      // light surface/foam pixel
-      else col = c > 3 ? [52, 120, 220] : [80, 165, 240];   // deeper = darker blue
+    p.px = p.x; p.py = p.y;
+    if (p.s === ICE) { p.x += tx; p.y += ty; continue; }
+    const [fx, fy] = frame(p.x, p.y, p.vx, p.vy);
+    p.vx += fx * h; p.vy += fy * h;
+    if (p.s === WATER) { p.vx += gx * h; p.vy += gy * h; }
+    else {   // steam: hot, so it rises, and it churns
+      p.vx += (-0.12*gx + (Math.random()-.5)*600) * h;
+      p.vy += (-0.12*gy + (Math.random()-.5)*600) * h;
     }
+    p.x += p.vx * h; p.y += p.vy * h;
+  }
+
+  // 2. find neighbour pairs with a spatial hash of H-sized buckets
+  buckets.clear(); pairI.length = pairJ.length = 0;
+  for (let i = 0; i < n; i++) {
+    const key = Math.floor(ps[i].x / H) + Math.floor(ps[i].y / H) * 64;
+    (buckets.get(key) || buckets.set(key, []).get(key)).push(i);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = ps[i], bx = Math.floor(a.x / H), by = Math.floor(a.y / H);
+    a.rho = 0; a.rhoNear = 0; a.nearIce = false; a.covered = false; a.iceNb = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const list = buckets.get((bx+dx) + (by+dy)*64); if (!list) continue;
+      for (const j of list) if (j > i) {
+        const b = ps[j], d2 = (b.x-a.x)**2 + (b.y-a.y)**2;
+        if (d2 < H*H) { pairI.push(i); pairJ.push(j); }
+      }
+    }
+  }
+
+  // 3. density around each particle. Every neighbour counts the same here, whatever it's made of;
+  // the masses come in when the pushes are shared out, which is what makes ice float and steam
+  // bubbles rise (multiphase "number density" SPH). Also note which
+  // particles have something above them (the rest are at the surface) and who touches ice.
+  const m = pairI.length, gl = Math.hypot(gx, gy), upx = -gx / gl, upy = -gy / gl;
+  for (let k = 0; k < m; k++) {
+    const a = ps[pairI[k]], b = ps[pairJ[k]];
+    const q = 1 - Math.sqrt((b.x-a.x)**2 + (b.y-a.y)**2) / H, q2 = q*q, q3 = q2*q;
+    a.rho += q2; a.rhoNear += q3;
+    b.rho += q2; b.rhoNear += q3;
+    if (q > 0.35) {
+      if (a.s === ICE) { b.iceNb++; if (b.s === WATER) b.nearIce = true; }
+      if (b.s === ICE) { a.iceNb++; if (a.s === WATER) a.nearIce = true; }
+      const up = ((b.x-a.x)*upx + (b.y-a.y)*upy) / (H * (1 - q));
+      if (up > 0.7) a.covered = true; else if (up < -0.7) b.covered = true;
+    }
+  }
+  for (const p of ps) {
+    p.P = p.s === STEAM ? GAS * p.rho : STIFF * Math.max(p.rho - REST, -COHESION * REST);
+    p.PN = NEAR * p.rhoNear;
+  }
+
+  // 4. relaxation: push each pair apart (or pull together) to even out the density. The push is
+  // split by inverse mass, so steam gets shoved aside and ice moves as one heavy block.
+  const iceInv = icn ? 1 / (icn * MASS[ICE]) : 0;
+  let bdx = 0, bdy = 0;
+  for (let k = 0; k < m; k++) {
+    const a = ps[pairI[k]], b = ps[pairJ[k]];
+    if (a.s === ICE && b.s === ICE) continue;
+    let dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx*dx + dy*dy);
+    if (d < 1e-5) { dx = Math.random()-.5; dy = Math.random()-.5; d = Math.hypot(dx, dy); }
+    const q = 1 - d / H;
+    let D = ((a.P + b.P) * q + (a.PN + b.PN) * q * q) * 0.5 * (h * h * 3600);
+    D = Math.max(-0.2, Math.min(0.2, D));
+    const wa = a.s === ICE ? iceInv : 1 / MASS[a.s], wb = b.s === ICE ? iceInv : 1 / MASS[b.s];
+    const fa = D * wa / (wa + wb), fb = D * wb / (wa + wb), ux = dx / d, uy = dy / d;
+    if (a.s === ICE) { bdx -= ux*fa; bdy -= uy*fa; } else { a.x -= ux*fa; a.y -= uy*fa; }
+    if (b.s === ICE) { bdx += ux*fb; bdy += uy*fb; } else { b.x += ux*fb; b.y += uy*fb; }
+  }
+
+  // 5. walls. The ice block is moved back inside as a whole.
+  if (icn) {
+    let x0 = G, x1 = 0, y0 = G, y1 = 0;
+    for (const p of ps) if (p.s === ICE) {
+      p.x += bdx; p.y += bdy;
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
+    const sx = x0 < WALL ? WALL - x0 : x1 > G-WALL ? G-WALL - x1 : 0;
+    const sy = y0 < WALL ? WALL - y0 : y1 > G-WALL ? G-WALL - y1 : 0;
+    if (sx || sy) for (const p of ps) if (p.s === ICE) { p.x += sx; p.y += sy; }
+    tx += bdx + sx; ty += bdy + sy;
+    ice.vx = tx / h; ice.vy = ty / h;
+    if (sx) ice.vy *= 0.99;                             // a little friction on whichever wall it rests on
+    if (sy) ice.vx *= 0.99;
+  }
+  for (const p of ps) {
+    if (p.s === ICE) continue;
+    if (p.x < WALL) p.x = WALL; else if (p.x > G-WALL) p.x = G-WALL;
+    if (p.y < WALL) p.y = WALL; else if (p.y > G-WALL) p.y = G-WALL;
+    // 6. velocity is however far the particle actually moved
+    p.vx = (p.x - p.px) / h; p.vy = (p.y - p.py) / h;
+  }
+
+  // 7. viscosity: damp neighbours that are moving towards each other
+  for (let k = 0; k < m; k++) {
+    const a = ps[pairI[k]], b = ps[pairJ[k]];
+    const aIce = a.s === ICE, bIce = b.s === ICE;
+    if (aIce && bIce) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx*dx + dy*dy);
+    if (d < 1e-5) continue;
+    const ux = dx / d, uy = dy / d, q = 1 - d / H;
+    const u = ((aIce ? ice.vx : a.vx) - (bIce ? ice.vx : b.vx)) * ux + ((aIce ? ice.vy : a.vy) - (bIce ? ice.vy : b.vy)) * uy;
+    if (u <= 0) continue;
+    const I = Math.min(u, h * q * (VISC_LIN * u + VISC_QUAD * u * u));
+    const wa = aIce ? 0 : 1 / MASS[a.s], wb = bIce ? 0 : 1 / MASS[b.s];
+    if (!wa && !wb) continue;
+    const fa = I * wa / (wa + wb), fb = I * wb / (wa + wb);
+    a.vx -= ux*fa; a.vy -= uy*fa; b.vx += ux*fb; b.vy += uy*fb;
+  }
+}
+
+// Smooth the particles onto the grid, so the water reads as a solid body with a clean surface.
+const SPLAT = [1.0, 1.0, 1.6];           // steam is spread wider, so it reads as a haze
+const fields = [new Float32Array(G*G), new Float32Array(G*G), new Float32Array(G*G)];
+function render() {
+  for (const f of fields) f.fill(0);
+  for (const p of ps) {
+    const f = fields[p.s], R = SPLAT[p.s];
+    for (let cy = Math.floor(p.y - R); cy <= Math.floor(p.y + R); cy++) {
+      if (cy < 0 || cy >= G) continue;
+      for (let cx = Math.floor(p.x - R); cx <= Math.floor(p.x + R); cx++) {
+        if (cx < 0 || cx >= G) continue;
+        const d = Math.hypot(cx + 0.5 - p.x, cy + 0.5 - p.y) / R;
+        if (d < 1) f[cx + cy*G] += (1 - d) * (1 - d);
+      }
+    }
+  }
+  const [wF, iF, sF] = fields, TH = 0.28;
+  // which way is "up" in the box right now, for finding the surface and the depth
+  const g = Math.hypot(gx, gy), ux = -gx / g, uy = -gy / g;
+  const at = (f, x, y) => { x = Math.floor(x); y = Math.floor(y); return x < 0 || y < 0 || x >= G || y >= G ? 0 : f[x + y*G]; };
+  const depth = (f, x, y) => { let k = 1; while (k <= 3 && at(f, x + 0.5 + ux*k, y + 0.5 + uy*k) >= TH) k++; return k - 1; };
+  for (let i = 0; i < G*G; i++) {
+    const x = i % G, y = (i / G) | 0, o = i*4;
+    let col;
+    if (iF[i] >= TH && iF[i] >= wF[i]) col = depth(iF, x, y) === 0 ? [235, 248, 255] : [190, 225, 245];   // ice, frosty top
+    else if (wF[i] >= TH) {
+      const d = depth(wF, x, y);
+      col = d === 0 ? [140, 220, 255] : d < 3 ? [80, 165, 240] : [52, 120, 220];   // surface, then darker with depth
+    }
+    else if (sF[i] >= 0.25) col = sF[i] > 0.88 ? [150, 145, 180] : [100, 96, 130];  // steam
+    else col = [43, 40, 66];                                                         // empty tank
     img.data[o] = col[0]; img.data[o+1] = col[1]; img.data[o+2] = col[2]; img.data[o+3] = 255;
   }
   ctx.putImageData(img, 0, 0);
@@ -194,16 +293,32 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') targetTilt = clamp(targetTilt - 0.15);
   if (e.key === ' ') shake();
 });
-function shake() { ice.vx += (Math.random()-.5)*10; ice.vy -= Math.random()*6; for (const p of ps) { p.vx += (Math.random()-.5)*14; p.vy -= Math.random()*14; } }
+// a jolt to the box: everything gets the same kick, plus a little scatter
+function shake() {
+  const kx = (Math.random()-.5)*80, ky = -50 - Math.random()*40;
+  ice.vx += kx; ice.vy += ky;
+  for (const p of ps) { p.vx += kx + (Math.random()-.5)*10; p.vy += ky + (Math.random()-.5)*10; }
+}
 const tempIn = document.getElementById('temp'), tempVal = document.getElementById('temp-val');
 tempIn.oninput = () => { temp = +tempIn.value; tempVal.textContent = temp + '°C'; };
 const bw = document.getElementById('bw');
 bw.onclick = () => bw.setAttribute('aria-pressed', document.documentElement.classList.toggle('bw'));
 document.getElementById('level').onclick = () => targetTilt = 0;
-document.getElementById('more').onclick = () => { if (ps.length < 400) addWater(30); };
-document.getElementById('less').onclick = () => ps.splice(0, Math.min(30, ps.length));
+document.getElementById('more').onclick = () => addWater(Math.min(30, 400 - ps.length));
+// take water off the top of the surface
+document.getElementById('less').onclick = () => {
+  ps.sort((a, b) => (a.x*gx + a.y*gy) - (b.x*gx + b.y*gy));
+  ps.splice(0, Math.min(30, ps.length));
+};
 
-(function loop() { step(); render(); requestAnimationFrame(loop); })();
+// Run the physics on a fixed 60 Hz clock, so the water moves at the same speed on any screen.
+let last = performance.now(), acc = 0;
+(function loop(now = last) {
+  acc += Math.min(0.1, (now - last) / 1000); last = now;
+  while (acc >= DT) { step(); acc -= DT; }
+  render();
+  requestAnimationFrame(loop);
+})();
 </script>
 </body>
 </html>
