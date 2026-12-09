@@ -42,12 +42,30 @@ function addWater(n) {
 addWater(260);
 
 let tilt = 0, targetTilt = 0;           // radians; box rotates, gravity stays "down" on screen
+let tiltVel = 0;                        // rad/s; tilt follows targetTilt on a critically damped spring
+let spin = 0;                           // the box's angular velocity on screen last frame, rad/s
+const SPRING = 9;                       // spring stiffness (rad/s); lower = lazier, gentler box
 const GRAV = 30, DT = 1/60, R = 0.45;   // R = particle radius in cells
 
 function step() {
-  tilt += (targetTilt - tilt) * 0.2;
+  // a spring rather than a plain ease, so the box's spin speeds up and slows down smoothly
+  // instead of jumping, which would hit the water like a hammer
+  tiltVel += (SPRING*SPRING*(targetTilt - tilt) - 2*SPRING*tiltVel) * DT;
+  const dTilt = tiltVel * DT;
+  tilt += dTilt;
   // gravity in the box's own frame: screen-down rotated by -tilt
   const gx = -Math.sin(tilt) * GRAV, gy = Math.cos(tilt) * GRAV;
+
+  // The box turns about its centre, so its walls sweep through the water. We simulate in the
+  // box's frame, so that motion shows up as the rotating-frame forces: centrifugal (W²r),
+  // Euler (from changes in spin, A×r) and Coriolis (2W×v). W is the box's spin on screen.
+  const W = -dTilt / DT, A = (W - spin) / DT;
+  spin = W;
+  const C = G / 2;
+  const frameAcc = (x, y, vx, vy) => {
+    const rx = x - C, ry = y - C;
+    return [W*W*rx + A*ry + 2*W*vy, W*W*ry - A*rx - 2*W*vx];
+  };
 
   // phase changes, faster the further past the threshold
   for (const p of ps) {
@@ -60,14 +78,22 @@ function step() {
     } else if (temp < 100 && r < 0.003 + (100-temp)*0.0004) { p.s = WATER; }
   }
 
+  let icx = 0, icy = 0, icn = 0;
   for (const p of ps) {
+    if (p.s === ICE) { icx += p.x; icy += p.y; icn++; continue; }
+    const [fx, fy] = frameAcc(p.x, p.y, p.vx, p.vy);
+    p.vx += fx*DT; p.vy += fy*DT;
     if (p.s === WATER) { p.vx += gx*DT; p.vy += gy*DT; }
-    else if (p.s === STEAM) {
+    else {
       p.vx += -gx*0.25*DT + (Math.random()-.5)*0.6;
       p.vy += -gy*0.25*DT + (Math.random()-.5)*0.6;
     }
   }
   ice.vx += gx*DT; ice.vy += gy*DT;
+  if (icn) {   // the ice block slides without turning, so it feels the frame forces at its centre
+    const [fx, fy] = frameAcc(icx/icn, icy/icn, ice.vx, ice.vy);
+    ice.vx += fx*DT; ice.vy += fy*DT;
+  }
 
   // neighbour push via a spatial hash of 1-cell buckets
   const buckets = new Map();
