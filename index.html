@@ -15,7 +15,7 @@
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; user-select: none; -webkit-user-select: none; }
 
   main {
-    display: grid; gap: 8px 56px; padding: 32px 24px; align-items: start;
+    display: grid; gap: 8px 56px; padding: 24px; align-items: start;
     grid-template-columns: min(76vh, 54vw) minmax(260px, 330px);
     grid-template-areas: "stage head" "stage panel";
   }
@@ -26,18 +26,18 @@
     main { grid-template-columns: min(92vw, 60vh); grid-template-areas: "head" "stage" "panel"; padding: 24px 16px 40px; }
   }
 
-  h1 { font: 400 52px/1 var(--serif); letter-spacing: -0.015em; margin: 0 0 10px; }
-  .lede { margin: 0 0 20px; color: var(--muted); max-width: 30ch; }
+  h1 { font: 400 52px/1 var(--serif); letter-spacing: -0.015em; margin: 0 0 8px; }
+  .lede { margin: 0 0 20px; color: var(--muted); max-width: 34ch; }
 
   /* the tank is drawn in 3D on this canvas, sized so it fits whichever way it turns */
   canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 
-  dl { margin: 0 0 18px; border-top: 1px solid var(--ink); }
-  dl div { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+  dl { margin: 0 0 16px; border-top: 1px solid var(--ink); }
+  dl div { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--rule); }
   dt { color: var(--muted); font-size: 13px; }
   dd { margin: 0; font: 15px var(--mono); font-variant-numeric: tabular-nums; }
 
-  .temp { margin-bottom: 20px; }
+  .temp { margin-bottom: 18px; }
   .temp label { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); }
   .temp output { font: 15px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
   input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 4px 0 0; background: transparent; cursor: pointer; --t: 10px; }
@@ -51,18 +51,18 @@
   .scale span::before { content: ""; display: block; width: 1px; height: 5px; margin: 0 auto 4px; background: var(--ink); }
   .scale em { display: block; margin-top: 3px; font: italic 12px var(--serif); color: var(--ink); }
 
-  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   button { font: 13px var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; padding: 7px 12px; cursor: pointer; }
   button:hover { background: #1c1c1a0f; }
   button:active, button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-  .hint { margin: 0; font-size: 13px; color: var(--muted); max-width: 34ch; }
+  .hint { margin: 0; font-size: 13px; color: var(--muted); }
 
   /* the liquid in the tank: one box per choice, filled with the colour of the one chosen */
-  fieldset { margin: 0 0 18px; padding: 0; border: 0; border-top: 1px solid var(--ink); min-width: 0; }
-  legend { float: left; width: 100%; display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0 3px; font-size: 13px; color: var(--muted); }
+  fieldset { margin: 0 0 16px; padding: 0; border: 0; border-top: 1px solid var(--ink); min-width: 0; }
+  legend { float: left; width: 100%; display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 2px; font-size: 13px; color: var(--muted); }
   legend small { font-size: 11px; }
-  fieldset label { clear: both; display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--rule); color: var(--muted); cursor: pointer; }
+  fieldset label { clear: both; display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--rule); color: var(--muted); cursor: pointer; }
   fieldset label:has(:checked) { color: var(--ink); }
   fieldset input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
   .box { width: 13px; height: 13px; flex: none; box-sizing: border-box; border: 1px solid var(--ink); }
@@ -70,6 +70,12 @@
   :focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
   fieldset label .v { margin-left: auto; font: 13px var(--mono); font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
+  .row { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; padding: 6px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--muted); }
+  .row > span { margin-right: auto; }
+  .row label { display: flex; align-items: center; gap: 7px; cursor: pointer; font: 13px var(--mono); }
+  .row label:has(:checked) { color: var(--ink); }
+  .row input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  .row .box { --c: var(--ink); }
   kbd { font: 12px var(--mono); border: 1px solid var(--rule); padding: 0 4px; }
 </style>
 </head>
@@ -77,7 +83,7 @@
 <main>
   <header>
     <h1>Puddle</h1>
-    <p class="lede">A tank 40&nbsp;×&nbsp;40&nbsp;×&nbsp;20&nbsp;cm, its liquid simulated as particles and drawn as 20&nbsp;×&nbsp;20&nbsp;×&nbsp;10 voxels.</p>
+    <p class="lede">A 40&nbsp;×&nbsp;40&nbsp;×&nbsp;20&nbsp;cm tank of liquid, simulated as particles and drawn in voxels.</p>
   </header>
   <div class="stage">
     <canvas id="c" aria-label="Tank of liquid"></canvas>
@@ -97,6 +103,12 @@
       <label><input type="radio" name="fluid" value="glycerine"><span class="box" style="--c:rgb(198,203,224)"></span>Glycerine<span class="v" id="v-glycerine">1,400 mPa·s</span></label>
       <label><input type="radio" name="fluid" value="honey"><span class="box" style="--c:rgb(206,136,24)"></span>Honey<span class="v" id="v-honey">10,000 mPa·s</span></label>
     </fieldset>
+    <div class="row" id="voxels" role="radiogroup" aria-labelledby="voxels-label">
+      <span id="voxels-label">Voxel size</span>
+      <label><input type="radio" name="voxels" value="0.5"><span class="box"></span>4 cm</label>
+      <label><input type="radio" name="voxels" value="1" checked><span class="box"></span>2 cm</label>
+      <label><input type="radio" name="voxels" value="2"><span class="box"></span>1 cm</label>
+    </div>
     <div class="temp">
       <label for="temp">Temperature <output id="temp-val" for="temp">20 °C</output></label>
       <input id="temp" type="range" min="-20" max="120" value="20">
@@ -107,7 +119,7 @@
     <div class="buttons">
       <button id="level">Level</button><button id="more">Add water</button><button id="less">Remove water</button>
     </div>
-    <p class="hint">Drag, or press the arrow keys, to tilt the tank side to side and front to back. Tap the tank or press <kbd>Space</kbd> to shake.</p>
+    <p class="hint">Drag, or use the arrow keys, to tilt the tank both ways. Tap it or press <kbd>Space</kbd> to shake.</p>
   </section>
 </main>
 <script>
@@ -481,41 +493,75 @@ const FACE = [
 ];
 const SPLAT = [1.65, 1.65, 2.8];                  // smoothing radius per state; steam spreads wider, as a haze
 const TH = 0.45, TH_STEAM = 0.9;
-const fields = [new Float32Array(NV), new Float32Array(NV), new Float32Array(NV)], solidF = new Float32Array(NV);
-const mat = new Uint8Array(NV);                  // 0 empty, 1 liquid, 2 ice, 3 steam
-const vox = (x, y, z) => x + GX * (y + GY * z);
+// The voxels the tank is drawn with: VS per 2 cm, so 0.5 (4 cm voxels), 1 (2 cm) or 2 (1 cm).
+// Only the drawing changes; the simulation is the same at every size. RX × RY × RZ is the grid.
+let VS, RX, RY, RZ, NR, fields, solidF, mat, depthAt;
+const fine = [new Float32Array(NV), new Float32Array(NV), new Float32Array(NV)];   // the 2 cm grid, for 4 cm voxels
+function setVoxelSize(s) {
+  VS = s; RX = GX * s; RY = GY * s; RZ = GZ * s; NR = RX * RY * RZ;
+  fields = [new Float32Array(NR), new Float32Array(NR), new Float32Array(NR)];
+  solidF = new Float32Array(NR); depthAt = new Float32Array(NR);
+  mat = new Uint8Array(NR);                      // 0 empty, 1 liquid, 2 ice, 3 steam
+}
+setVoxelSize(1);
+const vox = (x, y, z) => x + RX * (y + RY * z);
+
+// Smooth the particles onto a grid of sc voxels per 2 cm. The smoothing radius is the same in
+// centimetres at any sc, so a full voxel reads about the same at every size. Near a wall, a
+// particle's mirror image is added too, so the liquid meets the glass flat instead of thinning
+// out where the smoothing runs out.
+function splat(F, sc) {
+  const nx = GX * sc, ny = GY * sc, nz = GZ * sc;
+  for (const f of F) f.fill(0);
+  for (const p of ps) {
+    const f = F[p.s], R = SPLAT[p.s] * sc, px = p.x * sc, py = p.y * sc, pz = p.z * sc;
+    const xs = [px], ys = [py], zs = [pz];
+    if (px < R) xs.push(-px); else if (px > nx - R) xs.push(2*nx - px);
+    if (py < R) ys.push(-py); else if (py > ny - R) ys.push(2*ny - py);
+    if (pz < R) zs.push(-pz); else if (pz > nz - R) zs.push(2*nz - pz);
+    for (const x of xs) for (const y of ys) for (const z of zs)
+      for (let k = Math.max(0, Math.floor(z - R)); k <= Math.min(nz - 1, Math.floor(z + R)); k++)
+        for (let j = Math.max(0, Math.floor(y - R)); j <= Math.min(ny - 1, Math.floor(y + R)); j++) {
+          const dz = k + 0.5 - z, dy = j + 0.5 - y, dyz = dz*dz + dy*dy, row = nx * (j + ny * k);
+          if (dyz >= R*R) continue;
+          const half = Math.sqrt(R*R - dyz);           // only the voxels inside the sphere on this row
+          for (let i = Math.max(0, Math.ceil(x - half - 0.5)); i <= Math.min(nx - 1, Math.floor(x + half - 0.5)); i++) {
+            const dx = i + 0.5 - x, d = Math.sqrt(dx*dx + dyz) / R;
+            if (d < 1) f[row + i] += (1 - d) * (1 - d);
+          }
+        }
+  }
+}
 let faceKey = new Int32Array(8192), faceDepth = new Float32Array(8192), faceIdx = [];
 
 function render() {
-  // smooth the particles onto the voxels. Near a wall, a particle's mirror image is added too,
-  // so the liquid meets the glass flat instead of thinning out where the smoothing runs out.
-  for (const f of fields) f.fill(0);
-  for (const p of ps) {
-    const f = fields[p.s], R = SPLAT[p.s];
-    const xs = [p.x], ys = [p.y], zs = [p.z];
-    if (p.x < R) xs.push(-p.x); else if (p.x > GX - R) xs.push(2*GX - p.x);
-    if (p.y < R) ys.push(-p.y); else if (p.y > GY - R) ys.push(2*GY - p.y);
-    if (p.z < R) zs.push(-p.z); else if (p.z > GZ - R) zs.push(2*GZ - p.z);
-    for (const x of xs) for (const y of ys) for (const z of zs)
-      for (let k = Math.max(0, Math.floor(z - R)); k <= Math.min(GZ - 1, Math.floor(z + R)); k++)
-        for (let j = Math.max(0, Math.floor(y - R)); j <= Math.min(GY - 1, Math.floor(y + R)); j++)
-          for (let i = Math.max(0, Math.floor(x - R)); i <= Math.min(GX - 1, Math.floor(x + R)); i++) {
-            const d = Math.hypot(i + 0.5 - x, j + 0.5 - y, k + 0.5 - z) / R;
-            if (d < 1) f[vox(i, j, k)] += (1 - d) * (1 - d);
-          }
+  if (VS >= 1) splat(fields, VS);
+  else {
+    // 4 cm voxels: smooth onto the 2 cm grid, then average each 2 × 2 × 2 block. Smoothing
+    // straight onto big voxels would miss particles that fall between their centres.
+    splat(fine, 1);
+    for (let n = 0; n < 3; n++) {
+      const F = fine[n], f = fields[n];
+      for (let k = 0; k < RZ; k++) for (let j = 0; j < RY; j++) for (let i = 0; i < RX; i++) {
+        const a = 2*i + GX * (2*j + GY * 2*k);
+        f[vox(i, j, k)] = (F[a] + F[a+1] + F[a+GX] + F[a+GX+1] + F[a+GX*GY] + F[a+GX*GY+1] + F[a+GX*GY+GX] + F[a+GX*GY+GX+1]) / 8;
+      }
+    }
   }
   const [wF, iF, sF] = fields;
   let solid = 0;
-  for (let v = 0; v < NV; v++) {
+  for (let v = 0; v < NR; v++) {
     solidF[v] = wF[v] + iF[v];
     mat[v] = iF[v] >= TH && iF[v] >= wF[v] ? 2 : wF[v] >= TH ? 1 : sF[v] >= TH_STEAM ? 3 : 0;
     if (mat[v] === 1 || mat[v] === 2) solid++;
   }
 
-  // how far up (against gravity) from a voxel's centre the liquid or ice goes, up to 3 voxels,
-  // sampling the field between voxel centres so the depth bands stay even on a tilted surface
+  // how far up (against gravity) from a voxel's centre the liquid or ice goes, up to 6 cm,
+  // sampling the field between voxel centres so the depth bands stay even on a tilted surface.
+  // The bands: the top 2 cm (at least one voxel) is the surface, then down to 6 cm, then deep.
+  const B1 = Math.max(1, VS), B2 = 3 * VS;
   const gl = Math.hypot(gx, gy, gz), ux = -gx / gl, uy = -gy / gl, uz = -gz / gl;
-  const cell = (x, y, z) => x < 0 || y < 0 || z < 0 || x >= GX || y >= GY || z >= GZ ? 0 : solidF[vox(x, y, z)];
+  const cell = (x, y, z) => x < 0 || y < 0 || z < 0 || x >= RX || y >= RY || z >= RZ ? 0 : solidF[vox(x, y, z)];
   const at = (x, y, z) => {
     x -= 0.5; y -= 0.5; z -= 0.5;
     const x0 = Math.floor(x), y0 = Math.floor(y), z0 = Math.floor(z), fx = x - x0, fy = y - y0, fz = z - z0;
@@ -526,13 +572,14 @@ function render() {
     }
     return s;
   };
-  const depth = (i, j, k) => { let d = 0.5; while (d <= 3 && at(i + 0.5 + ux*d, j + 0.5 + uy*d, k + 0.5 + uz*d) >= TH) d += 0.5; return d - 0.5; };
+  const depth = (i, j, k) => { let d = 0.5; while (d <= B2 && at(i + 0.5 + ux*d, j + 0.5 + uy*d, k + 0.5 + uz*d) >= TH) d += 0.5; return d - 0.5; };
 
   // view: the tank's rotation, then the camera's
   const dpr = window.devicePixelRatio || 1, W = Math.round(canvas.clientWidth * dpr);
   if (canvas.width !== W) canvas.width = canvas.height = W;
   const M = mul(VIEW, tankRotation()), k = W / 34;          // pixels per voxel: the tank and its ruler fit whichever way it turns
   const ex = [M[0]*k, M[3]*k], ey = [M[1]*k, M[4]*k], ez = [M[2]*k, M[5]*k];
+  const vx = [ex[0]/VS, ex[1]/VS], vy = [ey[0]/VS, ey[1]/VS], vz = [ez[0]/VS, ez[1]/VS];   // one voxel's edges on screen
   const ox = W/2 - (GX/2*ex[0] + GY/2*ey[0] + GZ/2*ez[0]), oy = W/2 - (GX/2*ex[1] + GY/2*ey[1] + GZ/2*ez[1]);
   const P = (x, y, z) => [ox + x*ex[0] + y*ey[0] + z*ez[0], oy + x*ex[1] + y*ey[1] + z*ez[1]];
   const depthOf = (x, y, z) => M[6]*x + M[7]*y + M[8]*z;
@@ -559,17 +606,21 @@ function render() {
 
   // every voxel side that faces you and isn't hidden by an opaque neighbour, far to near
   let nf = 0;
-  for (let kz = 0; kz < GZ; kz++) for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-    const v = vox(i, j, kz), m = mat[v]; if (!m) continue;
-    for (let d = 0; d < 6; d++) {
-      if (!seen[d]) continue;
-      const [dx, dy, dz] = DIRS[d], ni = i + dx, nj = j + dy, nk = kz + dz;
-      const nm = ni < 0 || nj < 0 || nk < 0 || ni >= GX || nj >= GY || nk >= GZ ? 0 : mat[vox(ni, nj, nk)];
-      if (nm === 1 || nm === 2 || (m === 3 && nm === 3)) continue;
-      if (nf === faceKey.length) { const K = new Int32Array(nf * 2), D = new Float32Array(nf * 2); K.set(faceKey); D.set(faceDepth); faceKey = K; faceDepth = D; }
-      faceKey[nf] = v * 8 + d;
-      faceDepth[nf] = depthOf(i + 0.5 + dx*0.5, j + 0.5 + dy*0.5, kz + 0.5 + dz*0.5);
-      nf++;
+  const SEEN = [];                                    // the sides that face you: direction, step to the neighbour, depth offset
+  for (let d = 0; d < 6; d++) if (seen[d]) { const [dx, dy, dz] = DIRS[d]; SEEN.push([d, dx, dy, dz, dx + RX * (dy + RY * dz), depthOf(dx, dy, dz) * 0.5 / VS]); }
+  const dStep = depthOf(1, 0, 0) / VS;
+  for (let kz = 0; kz < RZ; kz++) for (let j = 0; j < RY; j++) {
+    let v = vox(0, j, kz), dep0 = depthOf(0.5 / VS, (j + 0.5) / VS, (kz + 0.5) / VS);
+    for (let i = 0; i < RX; i++, v++, dep0 += dStep) {
+      const m = mat[v]; if (!m) continue;
+      for (const [d, dx, dy, dz, step, dd] of SEEN) {
+        const nm = i + dx < 0 || j + dy < 0 || kz + dz < 0 || i + dx >= RX || j + dy >= RY || kz + dz >= RZ ? 0 : mat[v + step];
+        if (nm === 1 || nm === 2 || (m === 3 && nm === 3)) continue;
+        if (nf === faceKey.length) { const K = new Int32Array(nf * 2), D = new Float32Array(nf * 2); K.set(faceKey); D.set(faceDepth); faceKey = K; faceDepth = D; }
+        faceKey[nf] = v * 8 + d;
+        faceDepth[nf] = dep0 + dd;
+        nf++;
+      }
     }
   }
   faceIdx.length = nf;
@@ -578,27 +629,36 @@ function render() {
   // colours for each kind of voxel, shaded for each side; and each side's corners on screen
   const KINDS = [fluid.surface, fluid.mid, fluid.deep, PAL.ice, PAL.frost, PAL.steam, PAL.steam];
   const styles = KINDS.map((c, kind) => shade.map(sh => rgb(c, sh, kind === 5 ? 0.3 : kind === 6 ? 0.5 : 1)));
-  const corner = FACE.map(f => f.map(([a1, b1, c1]) => [a1*ex[0] + b1*ey[0] + c1*ez[0], a1*ex[1] + b1*ey[1] + c1*ez[1]]));
-  const depthAt = new Float32Array(NV).fill(-1);
+  const corner = FACE.map(f => f.map(([a1, b1, c1]) => [a1*vx[0] + b1*vy[0] + c1*vz[0], a1*vx[1] + b1*vy[1] + c1*vz[1]]));
+  depthAt.fill(-1);
   ctx.lineWidth = dpr;
+  // Faces in a row that share a colour go into one path and are filled at once, which is the
+  // same picture for opaque faces and far fewer calls. Steam is see-through, so each of its
+  // faces is filled on its own and overlaps build up.
+  let runStyle = null, runOpaque = false;
+  const flush = () => {
+    if (runStyle === null) return;
+    ctx.fillStyle = runStyle; ctx.fill();
+    if (runOpaque) { ctx.strokeStyle = runStyle; ctx.stroke(); }   // covers hairline seams between faces
+    runStyle = null;
+  };
   for (const f of faceIdx) {
     const v = faceKey[f] >> 3, d = faceKey[f] & 7, m = mat[v];
-    const i = v % GX, j = ((v / GX) | 0) % GY, kz = (v / (GX * GY)) | 0;
+    const i = v % RX, j = ((v / RX) | 0) % RY, kz = (v / (RX * RY)) | 0;
     let kind;
     if (m === 3) kind = sF[v] > TH_STEAM * 2 ? 6 : 5;
     else {
       if (depthAt[v] < 0) depthAt[v] = depth(i, j, kz);
       const dep = depthAt[v];
-      kind = m === 2 ? (dep < 1 ? 4 : 3) : dep < 1 ? 0 : dep < 3 ? 1 : 2;
+      kind = m === 2 ? (dep < B1 ? 4 : 3) : dep < B1 ? 0 : dep < B2 ? 1 : 2;
     }
-    const x0 = ox + i*ex[0] + j*ey[0] + kz*ez[0], y0 = oy + i*ex[1] + j*ey[1] + kz*ez[1], cs = corner[d];
-    ctx.beginPath();
+    const x0 = ox + i*vx[0] + j*vy[0] + kz*vz[0], y0 = oy + i*vx[1] + j*vy[1] + kz*vz[1], cs = corner[d];
+    const style = styles[kind][d], opaque = kind < 5;
+    if (style !== runStyle || !opaque) { flush(); ctx.beginPath(); runStyle = style; runOpaque = opaque; }
     ctx.moveTo(x0 + cs[0][0], y0 + cs[0][1]); ctx.lineTo(x0 + cs[1][0], y0 + cs[1][1]);
     ctx.lineTo(x0 + cs[2][0], y0 + cs[2][1]); ctx.lineTo(x0 + cs[3][0], y0 + cs[3][1]); ctx.closePath();
-    const style = styles[kind][d];
-    ctx.fillStyle = style; ctx.fill();
-    if (kind < 5) { ctx.strokeStyle = style; ctx.stroke(); }   // covers hairline seams between faces
   }
+  flush();
 
   // the near edges of the glass, in ink; the floor's edges heavier, as the tank's base
   const corners = (d) => FACE[d].map(([a, b, c]) => [a*GX, b*GY, c*GZ]);
@@ -624,14 +684,14 @@ function render() {
     if (major) ctx.fillText(cm + (cm === 40 ? ' cm' : ''), x + lx*(gap + len + 4*dpr), y + ly*(gap + len + 4*dpr));
   }
 
-  // readouts: each voxel is 2 cm, so the liquid and ice would stand solid/(20 × 10) voxels deep
+  // readouts: the liquid and ice would stand solid/(RX × RZ) voxels deep, each 2/VS cm
   const side = Math.round(-tilt * 180 / Math.PI), front = Math.round(pitch * 180 / Math.PI);
   let nIce = 0, nSteam = 0;
   for (const p of ps) { if (p.s === ICE) nIce++; else if (p.s === STEAM) nSteam++; }
   const pct = n => ps.length ? Math.round(100 * n / ps.length) + ' %' : '–';
   show('r-side', side === 0 ? 'Level' : `${Math.abs(side)}° ${side > 0 ? 'clockwise' : 'anticlockwise'}`);
   show('r-front', front === 0 ? 'Level' : `${Math.abs(front)}° ${front > 0 ? 'towards you' : 'away'}`);
-  show('r-fill', (solid / (GX * GZ) * 2).toFixed(1) + ' cm');
+  show('r-fill', (solid / (RX * RZ) * 2 / VS).toFixed(1) + ' cm');
   // every liquid's viscosity at the current temperature, to two significant figures
   show('visc-at', `viscosity at ${minus(temp)} °C`);
   for (const key in FLUIDS) {
@@ -689,6 +749,7 @@ document.getElementById('fluids').onchange = e => {
   document.getElementById('more').textContent = 'Add ' + fluid.name;
   document.getElementById('less').textContent = 'Remove ' + fluid.name;
 };
+document.getElementById('voxels').onchange = e => setVoxelSize(+e.target.value);
 document.getElementById('level').onclick = () => { targetTilt = 0; targetPitch = 0; };
 document.getElementById('more').onclick = () => addLiquid(BATCH);
 // take liquid off the top of the surface
