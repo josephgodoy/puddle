@@ -16,14 +16,17 @@
 
   main {
     display: grid; gap: 8px 56px; padding: 24px; align-items: start;
-    grid-template-columns: min(76vh, 54vw) minmax(260px, 330px);
+    grid-template-columns: min(72vh, 54vw) minmax(260px, 330px);
     grid-template-areas: "stage head" "stage panel";
   }
   header { grid-area: head; align-self: end; }
-  .stage { grid-area: stage; aspect-ratio: 1; display: grid; place-items: center; touch-action: none; }
+  /* the tank and its slosh trace stay in view while the panel scrolls */
+  .left { grid-area: stage; position: sticky; top: 24px; }
+  .stage { aspect-ratio: 1; display: grid; place-items: center; touch-action: none; }
   .panel { grid-area: panel; }
   @media (max-width: 760px) {
     main { grid-template-columns: min(92vw, 60vh); grid-template-areas: "head" "stage" "panel"; padding: 24px 16px 40px; }
+    .left { position: static; }
   }
 
   h1 { font: 400 52px/1 var(--serif); letter-spacing: -0.015em; margin: 0 0 8px; }
@@ -77,6 +80,27 @@
   .row input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
   .row .box { --c: var(--ink); }
   kbd { font: 12px var(--mono); border: 1px solid var(--rule); padding: 0 4px; }
+  .rows { margin: 0 0 16px; border-top: 1px solid var(--ink); }
+  .rows .row { flex-wrap: wrap; row-gap: 4px; margin: 0; border-top: 0; }
+
+  /* speed colours: one warm hue, light (still) to dark (fast) */
+  .key { display: flex; gap: 2px; padding: 6px 0 7px; border-bottom: 1px solid var(--rule); font: 11px var(--mono); color: var(--muted); }
+  .key > span { margin-right: auto; padding-right: 12px; align-self: end; }
+  .key i { flex: 0 0 40px; font-style: normal; }
+  .key i::before { content: ""; display: block; height: 8px; margin-bottom: 3px; background: var(--c); }
+
+  /* slosh trace: two small line charts under the tank */
+  .traces { margin-top: 4px; }
+  .traces h2 { margin: 0 0 6px; font: 13px var(--sans); color: var(--muted); border-top: 1px solid var(--ink); padding-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .trace { position: relative; margin: 0; min-width: 0; }
+  .trace figcaption { font-size: 13px; }
+  .trace figcaption .per { display: block; font: 11px var(--mono); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .trace figcaption b { font-weight: 400; color: var(--ink); }
+  .trace canvas { height: 92px; cursor: crosshair; }
+  .trace canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .tip { position: absolute; padding: 3px 6px; background: var(--paper); border: 1px solid var(--ink); font: 11px var(--mono); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+  @media (max-width: 520px) { .pair { grid-template-columns: 1fr; gap: 10px; } }
 </style>
 </head>
 <body>
@@ -85,8 +109,25 @@
     <h1>Puddle</h1>
     <p class="lede">A 40&nbsp;×&nbsp;40&nbsp;×&nbsp;20&nbsp;cm tank of liquid, simulated as particles and drawn in voxels.</p>
   </header>
-  <div class="stage">
-    <canvas id="c" aria-label="Tank of liquid"></canvas>
+  <div class="left">
+    <div class="stage">
+      <canvas id="c" aria-label="Tank of liquid"></canvas>
+    </div>
+    <section class="traces" aria-labelledby="traces-h">
+      <h2 id="traces-h">Slosh: how much higher the liquid stands at one wall than the opposite one, last 8 s</h2>
+      <div class="pair">
+        <figure class="trace" id="trace-x">
+          <figcaption>Side to side <span class="per">period <b id="per-x">–</b> · theory <b id="th-x">–</b></span></figcaption>
+          <canvas tabindex="0" role="img" aria-label="Side to side slosh"></canvas>
+          <div class="tip" hidden></div>
+        </figure>
+        <figure class="trace" id="trace-z">
+          <figcaption>Front to back <span class="per">period <b id="per-z">–</b> · theory <b id="th-z">–</b></span></figcaption>
+          <canvas tabindex="0" role="img" aria-label="Front to back slosh"></canvas>
+          <div class="tip" hidden></div>
+        </figure>
+      </div>
+    </section>
   </div>
   <section class="panel">
     <dl>
@@ -103,11 +144,27 @@
       <label><input type="radio" name="fluid" value="glycerine"><span class="box" style="--c:rgb(198,203,224)"></span>Glycerine<span class="v" id="v-glycerine">1,400 mPa·s</span></label>
       <label><input type="radio" name="fluid" value="honey"><span class="box" style="--c:rgb(206,136,24)"></span>Honey<span class="v" id="v-honey">10,000 mPa·s</span></label>
     </fieldset>
-    <div class="row" id="voxels" role="radiogroup" aria-labelledby="voxels-label">
-      <span id="voxels-label">Voxel size</span>
-      <label><input type="radio" name="voxels" value="0.5"><span class="box"></span>4 cm</label>
-      <label><input type="radio" name="voxels" value="1" checked><span class="box"></span>2 cm</label>
-      <label><input type="radio" name="voxels" value="2"><span class="box"></span>1 cm</label>
+    <div class="rows">
+      <div class="row" id="voxels" role="radiogroup" aria-labelledby="voxels-label">
+        <span id="voxels-label">Voxel size</span>
+        <label><input type="radio" name="voxels" value="0.5"><span class="box"></span>4 cm</label>
+        <label><input type="radio" name="voxels" value="1" checked><span class="box"></span>2 cm</label>
+        <label><input type="radio" name="voxels" value="2"><span class="box"></span>1 cm</label>
+      </div>
+      <div class="row" id="colour" role="radiogroup" aria-labelledby="colour-label">
+        <span id="colour-label">Colour by</span>
+        <label><input type="radio" name="colour" value="depth" checked><span class="box"></span>Depth</label>
+        <label><input type="radio" name="colour" value="speed"><span class="box"></span>Speed</label>
+      </div>
+      <div class="key" id="speed-key" hidden>
+        <span>cm/s</span><i style="--c:#ecd2a8">0</i><i style="--c:#e0a970">5</i><i style="--c:#cf7f45">15</i><i style="--c:#b25728">30</i><i style="--c:#7c3517">60+</i>
+      </div>
+      <div class="row" id="tank" role="group" aria-labelledby="tank-label">
+        <span id="tank-label">Tank</span>
+        <label><input type="checkbox" name="baffle"><span class="box"></span>Baffle</label>
+        <label><input type="checkbox" name="open"><span class="box"></span>Open top</label>
+        <label><input type="checkbox" name="cut"><span class="box"></span>Cut away</label>
+      </div>
     </div>
     <div class="temp">
       <label for="temp">Temperature <output id="temp-val" for="temp">20 °C</output></label>
@@ -118,8 +175,9 @@
     </div>
     <div class="buttons">
       <button id="level">Level</button><button id="more">Add water</button><button id="less">Remove water</button>
+      <button id="pause" aria-pressed="false">Pause</button><button id="save">Save image</button><button id="cube" class="water-only">Drop ice cube</button>
     </div>
-    <p class="hint">Drag, or use the arrow keys, to tilt the tank both ways. Tap it or press <kbd>Space</kbd> to shake.</p>
+    <p class="hint">Drag, or use the arrow keys, to tilt the tank. Shift&#8209;drag, or drag with two fingers, to look around it. Tap or press <kbd>Space</kbd> to shake; <kbd>P</kbd> pauses; <kbd>1</kbd>–<kbd>4</kbd> pick a liquid.</p>
   </section>
 </main>
 <script>
@@ -189,14 +247,31 @@ const viscosity = (f = fluid) => f.mu * Math.exp(f.B * (1 / (temp + 273.15) - 1 
 function shearFor(mu) { const c = mu / 16000; return c < 1e-3 ? 0 : Math.min(1, c); }
 let shear = 0;
 
-// Particle states. Below 0°C water freezes from its surface down, and melts from the outside in;
-// the ice is one rigid block, 8% lighter than water, so it floats. At 100°C and above water boils
-// into steam bubbles that rise out of the water and fill the space above it.
+// Particle states. Below 0°C water freezes from its surface down, and melts from the outside in.
+// Ice is 8% lighter than water, so it floats. At 100°C and above water boils into steam bubbles
+// that rise out of the water and fill the space above it.
 const LIQUID = 0, ICE = 1, STEAM = 2;
 const MASS = [1, 0.92, 0.05];
 let temp = 20;
 let ps = [];
-let ice = { vx: 0, vy: 0, vz: 0 };              // velocity of the ice block (it slides, it doesn't turn)
+// Each piece of ice is a rigid block: its particles move together (it slides, it doesn't turn).
+// Every ice particle points at its block in p.b. Ice that forms on the surface joins one sheet;
+// a dropped ice cube is a block of its own, and water freezing onto ice joins that ice's block.
+let blocks = [], sheet = null;
+const newBlock = (vx, vy, vz) => { const b = { vx, vy, vz, n: 0 }; blocks.push(b); return b; };
+
+// The tank's options. The baffle is a plate across the middle, standing 8 cm up from the floor;
+// with the top open, liquid that goes over the rim is gone.
+let baffle = false, openTop = false;
+const PX0 = 10, PX1 = 11, PY0 = 16;              // the plate: x from PX0 to PX1, from y = PY0 down to the floor
+const inPlate = (x, y) => baffle && x > PX0 - WALL && x < PX1 + WALL && y > PY0 - WALL;
+// push a point out of the plate by the shortest way: over the top or off either face
+function plateOut(p) {
+  const l = p.x - (PX0 - WALL), r = PX1 + WALL - p.x, u = p.y - (PY0 - WALL);
+  if (u < l && u < r) p.y -= u; else if (l < r) p.x -= l; else p.x += r;
+}
+
+const particle = (x, y, z, s) => ({ x, y, z, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, s, b: null, nb: null, rho: REST, rhoNear: 0, P: 0, PN: 0, covered: true, across: 0 });
 
 // Pour n particles into free spots of a close-packed lattice, nearest the top middle first.
 function addLiquid(n) {
@@ -205,18 +280,40 @@ function addLiquid(n) {
   const a = SPACING * Math.SQRT2, basis = [[0,0,0], [.5,.5,0], [.5,0,.5], [0,.5,.5]], spots = [], min2 = (SPACING * 0.9) ** 2;
   for (let i = 0; i * a < GX; i++) for (let j = 0; j * a < GY; j++) for (let k = 0; k * a < GZ; k++) for (const [bx, by, bz] of basis) {
     const x = WALL + (i+bx)*a, y = WALL + (j+by)*a, z = WALL + (k+bz)*a;
-    if (x > GX - WALL || y > GY - WALL || z > GZ - WALL) continue;
+    if (x > GX - WALL || y > GY - WALL || z > GZ - WALL || inPlate(x, y)) continue;
     spots.push([x, y, z, (x - GX/2) ** 2 + (z - GZ/2) ** 2 + (y * 2.5) ** 2]);
   }
   spots.sort((p, q) => p[3] - q[3]);
   for (const [x, y, z] of spots) {
     if (n === 0) break;
     if (ps.some(p => (p.x-x) ** 2 + (p.y-y) ** 2 + (p.z-z) ** 2 < min2)) continue;
-    ps.push({ x, y, z, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, s: LIQUID, rho: REST, rhoNear: 0, P: 0, PN: 0, covered: true, across: 0 });
+    ps.push(particle(x, y, z, LIQUID));
     n--;
   }
 }
 addLiquid(START);
+
+// Drop a cube of ice in from near the top: a 2 × 2 × 2 chunk of the same close packing as the
+// liquid (32 particles, about 9 cm across), wherever along the top it fits without landing on anything.
+const CUBE = (() => {
+  const a = SPACING * Math.SQRT2 / 2, out = [];
+  for (let i = 0; i <= 3; i++) for (let j = 0; j <= 3; j++) for (let k = 0; k <= 3; k++) if ((i + j + k) % 2 === 0) out.push([i*a, j*a, k*a]);
+  return out;
+})();
+function dropCube() {
+  if (ps.length + CUBE.length > MAX_PS) return false;
+  const span = 3 * SPACING * Math.SQRT2 / 2, min2 = (SPACING * 0.9) ** 2;
+  const xs = [GX/2, GX/2 - 4, GX/2 + 4, GX/2 - 7, GX/2 + 7].map(c => c - span/2 + (Math.random() - .5) * 2);
+  for (const x0 of xs) {
+    const y0 = WALL + 0.5, z0 = GZ/2 - span/2;
+    const at = CUBE.map(([x, y, z]) => [x0 + x, y0 + y, z0 + z]);
+    if (at.some(([x, y, z]) => x < WALL || x > GX - WALL || inPlate(x, y) || ps.some(p => (p.x-x) ** 2 + (p.y-y) ** 2 + (p.z-z) ** 2 < min2))) continue;
+    const b = newBlock(0, 0, 0);
+    for (const [x, y, z] of at) { const p = particle(x, y, z, ICE); p.b = b; ps.push(p); b.n++; }
+    return true;
+  }
+  return false;
+}
 
 // --- the tank's orientation ---
 // tilt: side to side (as before, positive turns it anticlockwise on screen); pitch: front to back
@@ -253,10 +350,15 @@ function step() {
 
   if (fluid === FLUIDS.water) phaseChanges();
   for (let k = 0; k < SUB; k++) substep(w, al);
+  // liquid that went over the rim of an open tank has poured out; steam above it has drifted off
+  if (openTop) ps = ps.filter(p => p.s === ICE || !(p.y < 0 && (p.s === STEAM || p.y < -GY || p.x < 0 || p.x > GX || p.z < 0 || p.z > GZ)));
+  blocks = blocks.filter(b => b.n > 0);
+  if (sheet && sheet.n === 0) sheet = null;
+  simTime += DT;
+  sampleSlosh();
 }
 
 function phaseChanges() {
-  let hadIce = ps.some(p => p.s === ICE);
   for (const p of ps) {
     const r = Math.random();
     if (p.s === LIQUID) {
@@ -265,8 +367,11 @@ function phaseChanges() {
       // particle can't seed a thread of ice that reaches the floor.
       const rate = 0.01 - temp*0.003;
       if (temp < 0 && (!p.covered ? r < rate : p.across >= 2 && r < rate * 0.1 * p.across)) {
-        p.s = ICE;
-        if (!hadIce) { ice.vx = p.vx; ice.vy = p.vy; ice.vz = p.vz; hadIce = true; }
+        // it joins the ice next to it, or else the frozen surface (which starts moving as this
+        // particle was)
+        let b = p.nb && p.nb.n > 0 ? p.nb : null;
+        if (!b) { if (!sheet || sheet.n === 0) { sheet = sheet || newBlock(0, 0, 0); sheet.vx = p.vx; sheet.vy = p.vy; sheet.vz = p.vz; if (!blocks.includes(sheet)) blocks.push(sheet); } b = sheet; }
+        p.s = ICE; p.b = b; b.n++;
       }
       else if (temp >= 100 && r < 0.002 + (temp-100)*0.001) p.s = STEAM;
     } else if (p.s === ICE) {
@@ -274,7 +379,7 @@ function phaseChanges() {
       // very slowly inside the block
       const glass = Math.min(p.x, GX - p.x, p.y, GY - p.y, p.z, GZ - p.z) < WALL + 0.6;
       const exposure = p.across > 0 || !p.covered || glass ? 1 : 0.03;
-      if (temp > 0 && r < (0.001 + temp*0.0004) * exposure) { p.s = LIQUID; p.vx = ice.vx; p.vy = ice.vy; p.vz = ice.vz; }
+      if (temp > 0 && r < (0.0004 + temp*0.0001) * exposure) { const b = p.b; p.s = LIQUID; p.vx = b.vx; p.vy = b.vy; p.vz = b.vz; p.b = null; b.n--; }
     } else if (temp < 100 && r < 0.003 + (100-temp)*0.0004) p.s = LIQUID;
   }
 }
@@ -314,17 +419,20 @@ function substep(w, al) {
     return fa3;
   };
 
-  // 1. forces, then move every particle to where its velocity takes it
-  let icx = 0, icy = 0, icz = 0, icn = 0;
-  for (const p of ps) if (p.s === ICE) { icx += p.x; icy += p.y; icz += p.z; icn++; }
-  if (icn) {
-    const f = frame(icx/icn, icy/icn, icz/icn, ice.vx, ice.vy, ice.vz);
-    ice.vx += (gx + f[0]) * h; ice.vy += (gy + f[1]) * h; ice.vz += (gz + f[2]) * h;
-  } else ice.vx = ice.vy = ice.vz = 0;
-  let tx = ice.vx * h, ty = ice.vy * h, tz = ice.vz * h;   // how far the ice block moves this substep
+  // 1. forces, then move every particle to where its velocity takes it. Each ice block moves as
+  // one, under the forces at its centre.
+  for (const b of blocks) { b.n = 0; b.cx = b.cy = b.cz = 0; }
+  for (const p of ps) if (p.s === ICE) { const b = p.b; b.n++; b.cx += p.x; b.cy += p.y; b.cz += p.z; }
+  for (const b of blocks) {
+    if (!b.n) continue;
+    const f = frame(b.cx/b.n, b.cy/b.n, b.cz/b.n, b.vx, b.vy, b.vz);
+    b.vx += (gx + f[0]) * h; b.vy += (gy + f[1]) * h; b.vz += (gz + f[2]) * h;
+    b.tx = b.vx * h; b.ty = b.vy * h; b.tz = b.vz * h;      // how far the block moves this substep
+    b.inv = 1 / (b.n * MASS[ICE]); b.bdx = b.bdy = b.bdz = 0;
+  }
   for (const p of ps) {
     p.px = p.x; p.py = p.y; p.pz = p.z;
-    if (p.s === ICE) { p.x += tx; p.y += ty; p.z += tz; continue; }
+    if (p.s === ICE) { const b = p.b; p.x += b.tx; p.y += b.ty; p.z += b.tz; continue; }
     const f = frame(p.x, p.y, p.z, p.vx, p.vy, p.vz);
     p.vx += f[0] * h; p.vy += f[1] * h; p.vz += f[2] * h;
     if (p.s === LIQUID) { p.vx += gx * h; p.vy += gy * h; p.vz += gz * h; }
@@ -340,7 +448,7 @@ function substep(w, al) {
   // each pair's offset and distance for the passes below
   cellStart.fill(0);
   for (let i = 0; i < n; i++) {
-    const a = ps[i]; a.rho = 0; a.rhoNear = 0; a.covered = false; a.across = 0;
+    const a = ps[i]; a.rho = 0; a.rhoNear = 0; a.covered = false; a.across = 0; a.nb = null;
     pcell[i] = cellOf(a); cellStart[pcell[i] + 1]++;
   }
   for (let c = 0; c < NC; c++) cellStart[c + 1] += cellStart[c];
@@ -380,59 +488,74 @@ function substep(w, al) {
     const d = pairD[k], q = 1 - d / H, q2 = q*q, q3 = q2*q;
     a.rho += q2; a.rhoNear += q3;
     b.rho += q2; b.rhoNear += q3;
-    if (q > 0.3 && (a.s === ICE) !== (b.s === ICE)) { a.across++; b.across++; }
+    if (q > 0.3 && (a.s === ICE) !== (b.s === ICE)) { a.across++; b.across++; if (a.s === ICE) b.nb = a.b; else a.nb = b.b; }
     const up = (pairX[k]*upx + pairY[k]*upy + pairZ[k]*upz) / d;
     if (up > 0.5) a.covered = true; else if (up < -0.5) b.covered = true;
   }
   for (const p of ps) {
-    if (p.s === LIQUID) for (const wd of [p.x, GX - p.x, p.y, GY - p.y, p.z, GZ - p.z]) {
-      const a = wd + WALL;                               // imaginary liquid starts WALL behind the glass
-      if (a < H) p.rho += wallRho[Math.round(a / H * WALL_N)];
+    if (p.s === LIQUID) for (const wd of [p.x, GX - p.x, openTop ? H : p.y, GY - p.y, p.z, GZ - p.z]) {
+      const a = wd + WALL;                               // imaginary liquid starts WALL behind the glass (an open top has none)
+      if (a >= 0 && a < H) p.rho += wallRho[Math.round(a / H * WALL_N)];
     }
     p.P = p.s === STEAM ? GAS * p.rho : STIFF * Math.max(p.rho - REST, -COHESION * REST);
     p.PN = NEAR * p.rhoNear;
   }
 
   // 4. relaxation: push each pair apart (or pull together) to even out the density. The push is
-  // split by inverse mass, so steam gets shoved aside and ice moves as one heavy block.
-  const iceInv = icn ? 1 / (icn * MASS[ICE]) : 0, scale = 0.5 * h * h * 3600;
-  let bdx = 0, bdy = 0, bdz = 0;
+  // split by inverse mass, so steam gets shoved aside and each piece of ice moves as one heavy
+  // block. Two blocks push on each other like anything else.
+  const scale = 0.5 * h * h * 3600;
   for (let k = 0; k < m; k++) {
     const a = ps[pairI[k]], b = ps[pairJ[k]];
-    if (a.s === ICE && b.s === ICE) continue;
+    if (a.s === ICE && b.s === ICE && a.b === b.b) continue;
     let dx = pairX[k], dy = pairY[k], dz = pairZ[k], d = pairD[k];
     if (d <= 1e-5) { dx = Math.random()-.5; dy = Math.random()-.5; dz = Math.random()-.5; d = Math.hypot(dx, dy, dz); }
     const q = 1 - d / H;
     let D = ((a.P + b.P) * q + (a.PN + b.PN) * q * q) * scale;
     D = Math.max(-0.2, Math.min(0.2, D));
-    const wa = a.s === ICE ? iceInv : 1 / MASS[a.s], wb = b.s === ICE ? iceInv : 1 / MASS[b.s];
+    const wa = a.s === ICE ? a.b.inv : 1 / MASS[a.s], wb = b.s === ICE ? b.b.inv : 1 / MASS[b.s];
     const fa = D * wa / (wa + wb) / d, fb = D * wb / (wa + wb) / d;
-    if (a.s === ICE) { bdx -= dx*fa; bdy -= dy*fa; bdz -= dz*fa; } else { a.x -= dx*fa; a.y -= dy*fa; a.z -= dz*fa; }
-    if (b.s === ICE) { bdx += dx*fb; bdy += dy*fb; bdz += dz*fb; } else { b.x += dx*fb; b.y += dy*fb; b.z += dz*fb; }
+    if (a.s === ICE) { const B = a.b; B.bdx -= dx*fa; B.bdy -= dy*fa; B.bdz -= dz*fa; } else { a.x -= dx*fa; a.y -= dy*fa; a.z -= dz*fa; }
+    if (b.s === ICE) { const B = b.b; B.bdx += dx*fb; B.bdy += dy*fb; B.bdz += dz*fb; } else { b.x += dx*fb; b.y += dy*fb; b.z += dz*fb; }
   }
 
-  // 5. walls. The ice block is moved back inside as a whole.
-  if (icn) {
-    let x0 = GX, x1 = 0, y0 = GY, y1 = 0, z0 = GZ, z1 = 0;
+  // 5. walls, and the baffle. Each ice block is moved back as a whole, by however far its
+  // furthest particle is out of place. (Ice stays in the tank even with the top open.)
+  if (blocks.length) {
+    for (const b of blocks) { b.x0 = GX; b.x1 = 0; b.y0 = GY; b.y1 = 0; b.z0 = GZ; b.z1 = 0; b.qx = 0; b.qy = 0; }
     for (const p of ps) if (p.s === ICE) {
-      p.x += bdx; p.y += bdy; p.z += bdz;
-      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+      const b = p.b;
+      p.x += b.bdx; p.y += b.bdy; p.z += b.bdz;
+      b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.y0 = Math.min(b.y0, p.y); b.y1 = Math.max(b.y1, p.y); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z);
+      if (inPlate(p.x, p.y)) {
+        const x = p.x, y = p.y; plateOut(p);
+        if (Math.abs(p.x - x) > Math.abs(b.qx)) b.qx = p.x - x;
+        if (y - p.y > -b.qy) b.qy = p.y - y;
+        p.x = x; p.y = y;
+      }
     }
     const back = (lo, hi, G) => lo < WALL ? WALL - lo : hi > G - WALL ? G - WALL - hi : 0;
-    const sx = back(x0, x1, GX), sy = back(y0, y1, GY), sz = back(z0, z1, GZ);
-    if (sx || sy || sz) for (const p of ps) if (p.s === ICE) { p.x += sx; p.y += sy; p.z += sz; }
-    tx += bdx + sx; ty += bdy + sy; tz += bdz + sz;
-    ice.vx = tx / h; ice.vy = ty / h; ice.vz = tz / h;
-    // a little friction along whichever walls it rests on
-    if (sx) { ice.vy *= 0.99; ice.vz *= 0.99; }
-    if (sy) { ice.vx *= 0.99; ice.vz *= 0.99; }
-    if (sz) { ice.vx *= 0.99; ice.vy *= 0.99; }
+    for (const b of blocks) {
+      if (!b.n) continue;
+      b.sx = back(b.x0, b.x1, GX) || b.qx; b.sy = back(b.y0, b.y1, GY) || b.qy; b.sz = back(b.z0, b.z1, GZ);
+      b.vx = (b.tx + b.bdx + b.sx) / h; b.vy = (b.ty + b.bdy + b.sy) / h; b.vz = (b.tz + b.bdz + b.sz) / h;
+      // a little friction along whichever walls it rests on
+      if (b.sx) { b.vy *= 0.99; b.vz *= 0.99; }
+      if (b.sy) { b.vx *= 0.99; b.vz *= 0.99; }
+      if (b.sz) { b.vx *= 0.99; b.vy *= 0.99; }
+    }
+    for (const p of ps) if (p.s === ICE) { const b = p.b; p.x += b.sx; p.y += b.sy; p.z += b.sz; }
   }
   for (const p of ps) {
     if (p.s === ICE) continue;
-    if (p.x < WALL) p.x = WALL; else if (p.x > GX-WALL) p.x = GX-WALL;
-    if (p.y < WALL) p.y = WALL; else if (p.y > GY-WALL) p.y = GY-WALL;
-    if (p.z < WALL) p.z = WALL; else if (p.z > GZ-WALL) p.z = GZ-WALL;
+    // over the rim of an open tank there are no walls
+    if (p.y >= 0 || !openTop) {
+      if (p.x < WALL) p.x = WALL; else if (p.x > GX-WALL) p.x = GX-WALL;
+      if (p.z < WALL) p.z = WALL; else if (p.z > GZ-WALL) p.z = GZ-WALL;
+      if (p.y < WALL && !openTop) p.y = WALL;
+    }
+    if (p.y > GY-WALL) p.y = GY-WALL;
+    if (inPlate(p.x, p.y)) plateOut(p);
     // 6. velocity is however far the particle actually moved
     p.vx = (p.x - p.px) / h; p.vy = (p.y - p.py) / h; p.vz = (p.z - p.pz) / h;
   }
@@ -440,8 +563,8 @@ function substep(w, al) {
   // 7. viscosity: damp neighbours that are moving towards each other
   const INV = WI;                                   // per particle: inverse mass, 0 for ice (the block is too heavy to budge)
   for (let i = 0; i < n; i++) {
-    const p = ps[i], isIce = p.s === ICE;
-    VX[i] = isIce ? ice.vx : p.vx; VY[i] = isIce ? ice.vy : p.vy; VZ[i] = isIce ? ice.vz : p.vz;
+    const p = ps[i], isIce = p.s === ICE, v = isIce ? p.b : p;
+    VX[i] = v.vx; VY[i] = v.vy; VZ[i] = v.vz;
     INV[i] = isIce ? 0 : 1 / MASS[p.s];
   }
   for (let k = 0; k < m; k++) {
@@ -462,11 +585,11 @@ function substep(w, al) {
     VX[i] -= ux*I*wa; VY[i] -= uy*I*wa; VZ[i] -= uz*I*wa; VX[j] += ux*I*wb; VY[j] += uy*I*wb; VZ[j] += uz*I*wb;
   }
   // the glass holds back a thick liquid beside it, as if the liquid carried on past it at rest
-  const wq = wd => { const a = wd + WALL; return a < H ? wallQ[Math.round(a / H * WALL_N)] : 0; };
+  const wq = wd => { const a = wd + WALL; return a >= 0 && a < H ? wallQ[Math.round(a / H * WALL_N)] : 0; };
   if (shear > 0) for (let i = 0; i < n; i++) {
     if (INV[i] === 0) continue;                       // ice
     const p = ps[i], x = p.x, y = p.y, z = p.z;
-    const g = wq(x) + wq(GX - x) + wq(y) + wq(GY - y) + wq(z) + wq(GZ - z);
+    const g = wq(x) + wq(GX - x) + (openTop ? 0 : wq(y)) + wq(GY - y) + wq(z) + wq(GZ - z);
     if (g === 0) continue;
     const keep = 1 - Math.min(1, shear * g);
     VX[i] *= keep; VY[i] *= keep; VZ[i] *= keep;
@@ -479,10 +602,16 @@ const PAL = {
   empty: [233, 231, 223],                                  // the lit inside of the tank
   ice: [196, 224, 238], frost: [250, 252, 253],
   steam: [255, 255, 255],
+  plate: [158, 154, 144],                                  // the baffle
+  // speed, in five steps of one warm hue from still to fast (the same as the key in the panel)
+  speed: [[236, 210, 168], [224, 169, 112], [207, 127, 69], [178, 87, 40], [124, 53, 23]],
 };
+const SPEED_STEPS = [5, 15, 30, 60];                      // cm/s where each colour step starts
 const INK = '#1c1c1a', MUTED = '#6d6b63', RULE = 'rgba(28,28,26,.22)';
-// the camera looks down at the tank from a little above and to the right
-const VIEW = mul(rotX(0.5), rotY(0.5));
+// The camera looks down at the tank from a little above and to the right, and can be turned
+// around it: yaw about the vertical, pitch from level up to nearly overhead.
+let viewYaw = 0.5, viewPitch = 0.5;
+let colourBy = 'depth', cutaway = false, cutAxis = 2;
 const LIGHT = (() => { const l = [-0.45, -1, -0.6], n = Math.hypot(...l); return l.map(v => v / n); })();   // towards the light, in view space
 const DIRS = [[1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1]];
 // corners of a unit cube's face on each side, from the cube's low corner
@@ -495,13 +624,19 @@ const SPLAT = [1.65, 1.65, 2.8];                  // smoothing radius per state;
 const TH = 0.45, TH_STEAM = 0.9;
 // The voxels the tank is drawn with: VS per 2 cm, so 0.5 (4 cm voxels), 1 (2 cm) or 2 (1 cm).
 // Only the drawing changes; the simulation is the same at every size. RX × RY × RZ is the grid.
-let VS, RX, RY, RZ, NR, fields, solidF, mat, depthAt;
-const fine = [new Float32Array(NV), new Float32Array(NV), new Float32Array(NV)];   // the 2 cm grid, for 4 cm voxels
+let VS, RX, RY, RZ, NR, fields, speedF, solidF, mat, depthAt, plateVox, plateW, plateH;
+const fine = [new Float32Array(NV), new Float32Array(NV), new Float32Array(NV)], fineSpeed = new Float32Array(NV);   // the 2 cm grid, for 4 cm voxels
 function setVoxelSize(s) {
   VS = s; RX = GX * s; RY = GY * s; RZ = GZ * s; NR = RX * RY * RZ;
   fields = [new Float32Array(NR), new Float32Array(NR), new Float32Array(NR)];
-  solidF = new Float32Array(NR); depthAt = new Float32Array(NR);
-  mat = new Uint8Array(NR);                      // 0 empty, 1 liquid, 2 ice, 3 steam
+  speedF = new Float32Array(NR); solidF = new Float32Array(NR); depthAt = new Float32Array(NR);
+  mat = new Uint8Array(NR);                      // 0 empty, 1 liquid, 2 ice, 3 steam, 4 baffle
+  // the voxels the baffle fills: those whose centres are in the plate
+  const pv = [], inX = i => (i + 0.5) / s >= PX0 && (i + 0.5) / s <= PX1, inY = j => (j + 0.5) / s >= PY0;
+  for (let k = 0; k < RZ; k++) for (let j = 0; j < RY; j++) for (let i = 0; i < RX; i++) if (inX(i) && inY(j)) pv.push(i + RX * (j + RY * k));
+  plateVox = Int32Array.from(pv);
+  plateW = 0; for (let i = 0; i < RX; i++) if (inX(i)) plateW++;
+  plateH = 0; for (let j = 0; j < RY; j++) if (inY(j)) plateH++;
 }
 setVoxelSize(1);
 const vox = (x, y, z) => x + RX * (y + RY * z);
@@ -509,16 +644,26 @@ const vox = (x, y, z) => x + RX * (y + RY * z);
 // Smooth the particles onto a grid of sc voxels per 2 cm. The smoothing radius is the same in
 // centimetres at any sc, so a full voxel reads about the same at every size. Near a wall, a
 // particle's mirror image is added too, so the liquid meets the glass flat instead of thinning
-// out where the smoothing runs out.
-function splat(F, sc) {
+// out where the smoothing runs out. With S given, the liquid's speed (cm/s) is smoothed into it
+// too, weighted the same way, so S / F[LIQUID] is the average speed in a voxel.
+function splat(F, sc, S) {
   const nx = GX * sc, ny = GY * sc, nz = GZ * sc;
   for (const f of F) f.fill(0);
+  if (S) S.fill(0);
   for (const p of ps) {
     const f = F[p.s], R = SPLAT[p.s] * sc, px = p.x * sc, py = p.y * sc, pz = p.z * sc;
+    const sp = S && p.s === LIQUID ? 2 * Math.hypot(p.vx, p.vy, p.vz) : 0;
     const xs = [px], ys = [py], zs = [pz];
-    if (px < R) xs.push(-px); else if (px > nx - R) xs.push(2*nx - px);
-    if (py < R) ys.push(-py); else if (py > ny - R) ys.push(2*ny - py);
-    if (pz < R) zs.push(-pz); else if (pz > nz - R) zs.push(2*nz - pz);
+    if (py >= 0) {                                   // above an open tank's rim there's no glass to mirror in
+      if (px < R) xs.push(-px); else if (px > nx - R) xs.push(2*nx - px);
+      if (py < R && !openTop) ys.push(-py); else if (py > ny - R) ys.push(2*ny - py);
+      if (pz < R) zs.push(-pz); else if (pz > nz - R) zs.push(2*nz - pz);
+      if (baffle) {                                  // and in the baffle's faces
+        const a = PX0 * sc, b = PX1 * sc, t = PY0 * sc;
+        if (py > t) { if (px < a && px > a - R) xs.push(2*a - px); else if (px > b && px < b + R) xs.push(2*b - px); }
+        else if (py > t - R && px > a && px < b) ys.push(2*t - py);
+      }
+    }
     for (const x of xs) for (const y of ys) for (const z of zs)
       for (let k = Math.max(0, Math.floor(z - R)); k <= Math.min(nz - 1, Math.floor(z + R)); k++)
         for (let j = Math.max(0, Math.floor(y - R)); j <= Math.min(ny - 1, Math.floor(y + R)); j++) {
@@ -527,21 +672,23 @@ function splat(F, sc) {
           const half = Math.sqrt(R*R - dyz);           // only the voxels inside the sphere on this row
           for (let i = Math.max(0, Math.ceil(x - half - 0.5)); i <= Math.min(nx - 1, Math.floor(x + half - 0.5)); i++) {
             const dx = i + 0.5 - x, d = Math.sqrt(dx*dx + dyz) / R;
-            if (d < 1) f[row + i] += (1 - d) * (1 - d);
+            if (d < 1) { const wt = (1 - d) * (1 - d); f[row + i] += wt; if (sp) S[row + i] += wt * sp; }
           }
         }
   }
 }
 let faceKey = new Int32Array(8192), faceDepth = new Float32Array(8192), faceIdx = [];
 
+let fillVox = 0;                                  // how deep the liquid and ice would stand in a level tank, in voxels
 function render() {
-  if (VS >= 1) splat(fields, VS);
+  const bySpeed = colourBy === 'speed';
+  if (VS >= 1) splat(fields, VS, bySpeed && speedF);
   else {
     // 4 cm voxels: smooth onto the 2 cm grid, then average each 2 × 2 × 2 block. Smoothing
     // straight onto big voxels would miss particles that fall between their centres.
-    splat(fine, 1);
-    for (let n = 0; n < 3; n++) {
-      const F = fine[n], f = fields[n];
+    splat(fine, 1, bySpeed && fineSpeed);
+    for (let n = 0; n < (bySpeed ? 4 : 3); n++) {
+      const F = n < 3 ? fine[n] : fineSpeed, f = n < 3 ? fields[n] : speedF;
       for (let k = 0; k < RZ; k++) for (let j = 0; j < RY; j++) for (let i = 0; i < RX; i++) {
         const a = 2*i + GX * (2*j + GY * 2*k);
         f[vox(i, j, k)] = (F[a] + F[a+1] + F[a+GX] + F[a+GX+1] + F[a+GX*GY] + F[a+GX*GY+1] + F[a+GX*GY+GX] + F[a+GX*GY+GX+1]) / 8;
@@ -555,6 +702,15 @@ function render() {
     mat[v] = iF[v] >= TH && iF[v] >= wF[v] ? 2 : wF[v] >= TH ? 1 : sF[v] >= TH_STEAM ? 3 : 0;
     if (mat[v] === 1 || mat[v] === 2) solid++;
   }
+  // The baffle is solid. Liquid smoothed into its voxels doesn't count, and the liquid it
+  // displaces stands higher: over the top of the plate if it's above it, otherwise beside it.
+  let fill = solid / (RX * RZ);
+  if (baffle) {
+    for (const v of plateVox) { if (mat[v] === 1 || mat[v] === 2) solid--; mat[v] = 4; }
+    const over = (solid + plateVox.length) / (RX * RZ);
+    fill = over >= plateH ? over : solid / ((RX - plateW) * RZ);
+  }
+  fillVox = fill / VS;
 
   // how far up (against gravity) from a voxel's centre the liquid or ice goes, up to 6 cm,
   // sampling the field between voxel centres so the depth bands stay even on a tilted surface.
@@ -577,7 +733,18 @@ function render() {
   // view: the tank's rotation, then the camera's
   const dpr = window.devicePixelRatio || 1, W = Math.round(canvas.clientWidth * dpr);
   if (canvas.width !== W) canvas.width = canvas.height = W;
-  const M = mul(VIEW, tankRotation()), k = W / 34;          // pixels per voxel: the tank and its ruler fit whichever way it turns
+  const M = mul(mul(rotX(viewPitch), rotY(viewYaw)), tankRotation()), k = W / 34;   // pixels per voxel: the tank and its ruler fit whichever way it turns
+  // Cut away: hide the half of the tank nearer you, across whichever of its long (x) or short (z)
+  // axes points more towards you, so you see into it. It only switches axis once the other one
+  // is clearly better, so it doesn't flicker as the view turns.
+  if (cutaway) {
+    if (Math.abs(cutAxis === 0 ? M[8] : M[6]) > 1.15 * Math.abs(cutAxis === 0 ? M[6] : M[8])) cutAxis = 2 - cutAxis;
+    const nearHigh = (cutAxis === 0 ? M[6] : M[8]) < 0;      // depth falls as the coordinate rises: the high half is nearer
+    for (let kz = 0; kz < RZ; kz++) for (let j = 0; j < RY; j++) for (let i = 0; i < RX; i++) {
+      const c = cutAxis === 0 ? i / RX : kz / RZ;
+      if (nearHigh ? c >= 0.5 : c < 0.5) mat[vox(i, j, kz)] = 0;
+    }
+  }
   const ex = [M[0]*k, M[3]*k], ey = [M[1]*k, M[4]*k], ez = [M[2]*k, M[5]*k];
   const vx = [ex[0]/VS, ex[1]/VS], vy = [ey[0]/VS, ey[1]/VS], vz = [ez[0]/VS, ez[1]/VS];   // one voxel's edges on screen
   const ox = W/2 - (GX/2*ex[0] + GY/2*ey[0] + GZ/2*ez[0]), oy = W/2 - (GX/2*ex[1] + GY/2*ey[1] + GZ/2*ez[1]);
@@ -615,7 +782,7 @@ function render() {
       const m = mat[v]; if (!m) continue;
       for (const [d, dx, dy, dz, step, dd] of SEEN) {
         const nm = i + dx < 0 || j + dy < 0 || kz + dz < 0 || i + dx >= RX || j + dy >= RY || kz + dz >= RZ ? 0 : mat[v + step];
-        if (nm === 1 || nm === 2 || (m === 3 && nm === 3)) continue;
+        if (nm === 1 || nm === 2 || nm === 4 || (m === 3 && nm === 3)) continue;
         if (nf === faceKey.length) { const K = new Int32Array(nf * 2), D = new Float32Array(nf * 2); K.set(faceKey); D.set(faceDepth); faceKey = K; faceDepth = D; }
         faceKey[nf] = v * 8 + d;
         faceDepth[nf] = dep0 + dd;
@@ -627,7 +794,7 @@ function render() {
   for (let f = 0; f < nf; f++) faceIdx[f] = f;
   faceIdx.sort((a, b) => faceDepth[b] - faceDepth[a]);
   // colours for each kind of voxel, shaded for each side; and each side's corners on screen
-  const KINDS = [fluid.surface, fluid.mid, fluid.deep, PAL.ice, PAL.frost, PAL.steam, PAL.steam];
+  const KINDS = [fluid.surface, fluid.mid, fluid.deep, PAL.ice, PAL.frost, PAL.steam, PAL.steam, PAL.plate, ...PAL.speed];
   const styles = KINDS.map((c, kind) => shade.map(sh => rgb(c, sh, kind === 5 ? 0.3 : kind === 6 ? 0.5 : 1)));
   const corner = FACE.map(f => f.map(([a1, b1, c1]) => [a1*vx[0] + b1*vy[0] + c1*vz[0], a1*vx[1] + b1*vy[1] + c1*vz[1]]));
   depthAt.fill(-1);
@@ -647,13 +814,17 @@ function render() {
     const i = v % RX, j = ((v / RX) | 0) % RY, kz = (v / (RX * RY)) | 0;
     let kind;
     if (m === 3) kind = sF[v] > TH_STEAM * 2 ? 6 : 5;
-    else {
+    else if (m === 4) kind = 7;
+    else if (m === 1 && bySpeed) {
+      const sp = speedF[v] / wF[v];
+      kind = 8; while (kind < 12 && sp >= SPEED_STEPS[kind - 8]) kind++;
+    } else {
       if (depthAt[v] < 0) depthAt[v] = depth(i, j, kz);
       const dep = depthAt[v];
       kind = m === 2 ? (dep < B1 ? 4 : 3) : dep < B1 ? 0 : dep < B2 ? 1 : 2;
     }
     const x0 = ox + i*vx[0] + j*vy[0] + kz*vz[0], y0 = oy + i*vx[1] + j*vy[1] + kz*vz[1], cs = corner[d];
-    const style = styles[kind][d], opaque = kind < 5;
+    const style = styles[kind][d], opaque = kind !== 5 && kind !== 6;
     if (style !== runStyle || !opaque) { flush(); ctx.beginPath(); runStyle = style; runOpaque = opaque; }
     ctx.moveTo(x0 + cs[0][0], y0 + cs[0][1]); ctx.lineTo(x0 + cs[1][0], y0 + cs[1][1]);
     ctx.lineTo(x0 + cs[2][0], y0 + cs[2][1]); ctx.lineTo(x0 + cs[3][0], y0 + cs[3][1]); ctx.closePath();
@@ -673,15 +844,33 @@ function render() {
     }
   }
 
-  // centimetre ruler up the front left edge: a tick per voxel (2 cm), labels every 10 cm
-  const left = [-ex[0], -ex[1]], ll = Math.hypot(...left), lx = left[0] / ll, ly = left[1] / ll;
+  // centimetre ruler up the tank's left-hand edge as you see it (always on the outline, so never
+  // behind the liquid): a tick per voxel (2 cm), labels every 10 cm, and a mark at the fill
+  // height. The ticks run along one of the tank's sides, whichever points more directly away
+  // from the middle of the tank on screen, so the labels stay outside it.
+  const [rx, rz] = [[0, 0], [GX, 0], [0, GZ], [GX, GZ]].reduce((a, b) => P(b[0], GY/2, b[1])[0] < P(a[0], GY/2, a[1])[0] ? b : a);
+  const sideX = [ex[0] * (rx ? 1 : -1), ex[1] * (rx ? 1 : -1)], sideZ = [ez[0] * (rz ? 1 : -1), ez[1] * (rz ? 1 : -1)];
+  const el0 = Math.hypot(...ey) || 1, aw = [(rx - GX/2) * ex[0] + (rz - GZ/2) * ez[0], (rx - GX/2) * ex[1] + (rz - GZ/2) * ez[1]];
+  const along = (aw[0] * ey[0] + aw[1] * ey[1]) / (el0 * el0), awp = [aw[0] - along * ey[0], aw[1] - along * ey[1]];   // away from the middle, square to the edge
+  const away = v => (v[0] * awp[0] + v[1] * awp[1]) / (Math.hypot(...v) || 1);
+  const out = away(sideX) >= away(sideZ) ? sideX : sideZ, ol = Math.hypot(...out), lx = out[0] / ol, ly = out[1] / ol;
   ctx.fillStyle = MUTED; ctx.font = `${10 * dpr}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
-  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.textAlign = lx < 0 ? 'right' : 'left'; ctx.textBaseline = 'middle';
+  let lastLabel = null;                                  // seen from above the labels crowd together: skip any that would touch
   for (let j = 0; j <= GY; j++) {
-    const [x, y] = P(0, j, 0), cm = (GY - j) * 2, major = cm % 10 === 0, len = (major ? 9 : 5) * dpr, gap = 3 * dpr;
+    const [x, y] = P(rx, j, rz), cm = (GY - j) * 2, major = cm % 10 === 0, len = (major ? 9 : 5) * dpr, gap = 3 * dpr;
     ctx.strokeStyle = INK; ctx.lineWidth = dpr;
     ctx.beginPath(); ctx.moveTo(x + lx*gap, y + ly*gap); ctx.lineTo(x + lx*(gap + len), y + ly*(gap + len)); ctx.stroke();
-    if (major) ctx.fillText(cm + (cm === 40 ? ' cm' : ''), x + lx*(gap + len + 4*dpr), y + ly*(gap + len + 4*dpr));
+    if (major && (!lastLabel || Math.hypot(x - lastLabel[0], y - lastLabel[1]) > 12 * dpr)) {
+      ctx.fillText(cm + (cm === 40 ? ' cm' : ''), x + lx*(gap + len + 4*dpr), y + ly*(gap + len + 4*dpr));
+      lastLabel = [x, y];
+    }
+  }
+  if (fillVox > 0.1) {
+    const [x, y] = P(rx, GY - Math.min(GY, fillVox), rz), el = Math.hypot(...ey), ux = ey[0] / el * 4.5 * dpr, uy = ey[1] / el * 4.5 * dpr;
+    const a = 2 * dpr, b = 12 * dpr;
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.moveTo(x + lx*a, y + ly*a); ctx.lineTo(x + lx*b + ux, y + ly*b + uy); ctx.lineTo(x + lx*b - ux, y + ly*b - uy); ctx.closePath(); ctx.fill();
   }
 
   // readouts: the liquid and ice would stand solid/(RX × RZ) voxels deep, each 2/VS cm
@@ -691,7 +880,7 @@ function render() {
   const pct = n => ps.length ? Math.round(100 * n / ps.length) + ' %' : '–';
   show('r-side', side === 0 ? 'Level' : `${Math.abs(side)}° ${side > 0 ? 'clockwise' : 'anticlockwise'}`);
   show('r-front', front === 0 ? 'Level' : `${Math.abs(front)}° ${front > 0 ? 'towards you' : 'away'}`);
-  show('r-fill', (solid / (RX * RZ) * 2 / VS).toFixed(1) + ' cm');
+  show('r-fill', (fillVox * 2).toFixed(1) + ' cm');
   // every liquid's viscosity at the current temperature, to two significant figures
   show('visc-at', `viscosity at ${minus(temp)} °C`);
   for (const key in FLUIDS) {
@@ -705,67 +894,321 @@ const shown = {};
 function show(id, text) { if (shown[id] !== text) document.getElementById(id).textContent = shown[id] = text; }
 const minus = n => String(n).replace('-', '−');
 
+// --- slosh trace ---
+// How much higher the liquid stands at one wall than at the opposite one, measured straight up,
+// so a tank held at a tilt reads 0 once the liquid settles. At each wall it's the height of the
+// particles within 6 cm of it with nothing above them: the upper quartile, since under a wall
+// that leans over the liquid there are particles with only glass above, and a few droplets in
+// the air don't move it much. Sampled every step and kept for 8 s. Where a wall has no surface
+// beside it (tipped far over, the liquid has left it) there's no reading.
+const TRACE_N = 480, BAND = 3, HYST = 0.4;
+let simTime = 0;
+const bandL = [], bandR = [], bandF = [], bandB = [];
+const upper = a => { a.sort((p, q) => p - q); const i = (a.length - 1) * 0.75, j = Math.floor(i); return a[j] + (a[Math.min(j + 1, a.length - 1)] - a[j]) * (i - j); };
+const traces = [['x', GX, 'right', 'left'], ['z', GZ, 'front', 'back']].map(([axis, L, pos, neg]) => {
+  const el = document.getElementById('trace-' + axis), c = el.querySelector('canvas');
+  return { axis, L, pos, neg, el, canvas: c, ctx: c.getContext('2d'), tip: el.querySelector('.tip'),
+    buf: new Float32Array(TRACE_N).fill(NaN), head: 0, raw1: NaN, raw2: NaN, ema: NaN, prev: NaN, side: 0, zero: 0, cross: [], hover: null };
+});
+function sampleSlosh() {
+  const gl = Math.hypot(gx, gy, gz), ux = -gx / gl, uy = -gy / gl, uz = -gz / gl;
+  bandL.length = bandR.length = bandF.length = bandB.length = 0;
+  for (const p of ps) {
+    if (p.covered || p.s === STEAM || p.y < 0) continue;
+    const up = (p.x - GX/2) * ux + (p.y - GY/2) * uy + (p.z - GZ/2) * uz;
+    if (p.x < WALL + BAND) bandL.push(up); else if (p.x > GX - WALL - BAND) bandR.push(up);
+    if (p.z < WALL + BAND) bandF.push(up); else if (p.z > GZ - WALL - BAND) bandB.push(up);
+  }
+  record(traces[0], bandL.length >= 3 && bandR.length >= 3 ? 2 * (upper(bandR) - upper(bandL)) : NaN);
+  record(traces[1], bandF.length >= 3 && bandB.length >= 3 ? 2 * (upper(bandF) - upper(bandB)) : NaN);
+}
+// The period is timed from zero crossings, after taking off any slow drift (the average over the
+// last 2 s or so). A crossing only counts once the trace has gone 0.4 cm past zero on the other
+// side, so ripples and noise don't count, and only while the tank is held still: then the liquid
+// is sloshing freely, at its own pace rather than the hand's. Crossings alternate up and down, so
+// a period runs from one crossing to the next but one; water stops sloshing within a few swings,
+// and this gets a reading from a swing and a half. Each sample is the median of the last three
+// readings, which takes out one-off spikes (a droplet landing by a wall).
+function record(tr, raw) {
+  const r1 = tr.raw1, r2 = tr.raw2;
+  tr.raw2 = r1; tr.raw1 = raw;
+  const v = raw === raw && r1 === r1 && r2 === r2 ? Math.max(Math.min(raw, r1), Math.min(Math.max(raw, r1), r2)) : raw;
+  tr.buf[tr.head] = v; tr.head = (tr.head + 1) % TRACE_N;
+  // a gap in the readings, or the tank being moved, is a break: no period is timed across one
+  const brk = () => { if (tr.cross.length && tr.cross[tr.cross.length - 1] === tr.cross[tr.cross.length - 1]) tr.cross.push(NaN); };
+  if (v !== v) { tr.side = 0; tr.prev = NaN; brk(); return; }
+  if (tr.ema !== tr.ema) tr.ema = v;
+  tr.ema += (v - tr.ema) * DT / 2;
+  const hp = v - tr.ema;
+  if (tr.prev === tr.prev && (hp >= 0) !== (tr.prev >= 0)) tr.zero = simTime - DT * hp / (hp - tr.prev);
+  const still = Math.abs(tiltVel) < 0.25 && Math.abs(pitchVel) < 0.25;
+  if (!still) brk();
+  const side = !still ? 0 : hp > HYST ? 1 : hp < -HYST ? -1 : tr.side;
+  if (tr.side && side && side !== tr.side) { tr.cross.push(tr.zero); if (tr.cross.length > 12) tr.cross.shift(); }
+  tr.side = side; tr.prev = hp;
+}
+// The average of the last four periods still on the chart, or NaN if there are none. A period
+// only counts if its two half swings took about as long as each other (within a factor of 2),
+// which a slosh does and a splash mostly doesn't. (Across a break the sums are NaN, and fail.)
+function period(tr) {
+  const c = tr.cross;
+  let sum = 0, k = 0;
+  for (let i = c.length - 1; i > 1 && k < 4; i--) {
+    if (simTime - c[i-2] > 8) break;
+    const a = c[i] - c[i-1], b = c[i-1] - c[i-2];
+    if (a + b >= 0.25 && a + b <= 3 && a < 2 * b && b < 2 * a) { sum += a + b; k++; }
+  }
+  return k ? sum / k : NaN;
+}
+// the slosh period of a level, rectangular tank (linear water waves): T = 2π / √(g k tanh(k d)),
+// with k = π / L for the slowest mode, the one that rocks the liquid from one wall to the other.
+// It doesn't hold for a tank tipped more than a few degrees, or (side to side) one with a baffle.
+const theory = (L, d) => d > 0 ? 2 * Math.PI / Math.sqrt(GRAV * Math.PI / L * Math.tanh(Math.PI / L * d)) : NaN;
+const theoryFor = tr => Math.abs(tilt) > 0.09 || Math.abs(pitch) > 0.09 || (baffle && tr.axis === 'x') ? NaN : theory(tr.L, fillVox);
+const secs = t => t === t ? t.toFixed(2) + ' s' : '–';
+const NICE = [1, 2, 3, 5, 10, 15, 20, 30, 40], TRACE_L = 48;   // TRACE_L: room on the left for the scale
+const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+// what a reading means, in words
+function describe(tr, v) {
+  if (v !== v) return 'no reading';
+  const a = Math.abs(v);
+  return a < 0.05 ? 'level' : `${v > 0 ? tr.pos : tr.neg} ${a.toFixed(1)} cm higher`;
+}
+const sampleAt = (tr, i) => tr.buf[(tr.head + i) % TRACE_N];   // i from 0 (8 s ago) to TRACE_N − 1 (now)
+let labelAt = 0;
+function drawTraces(now) {
+  for (const tr of traces) {
+    const c = tr.canvas, g = tr.ctx, dpr = window.devicePixelRatio || 1;
+    const w = Math.round(c.clientWidth * dpr), hh = Math.round(c.clientHeight * dpr);
+    if (!w || !hh) continue;
+    if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+    g.clearRect(0, 0, w, hh);
+    // symmetric about zero, to a round number of centimetres that holds the last 8 s
+    let mx = 0;
+    for (let i = 0; i < TRACE_N; i++) { const v = tr.buf[i]; if (v === v && Math.abs(v) > mx) mx = Math.abs(v); }
+    const lim = NICE.find(n => n >= mx) || 40;
+    const L = TRACE_L * dpr, R = 3 * dpr, T = 6 * dpr, B = 16 * dpr, pw = w - L - R, ph = hh - T - B;
+    const X = i => L + pw * i / (TRACE_N - 1), Y = v => T + ph / 2 - Math.max(-1, Math.min(1, v / lim)) * ph / 2;
+    // hairline grid: the limits, and every 2 s; the zero line a little darker
+    g.lineWidth = dpr; g.strokeStyle = RULE;
+    g.beginPath();
+    for (const y of [Y(lim), Y(-lim)]) { g.moveTo(L, Math.round(y) + 0.5); g.lineTo(L + pw, Math.round(y) + 0.5); }
+    for (let sec = 2; sec < 8; sec += 2) { const x = Math.round(X(TRACE_N - 1 - sec / DT)) + 0.5; g.moveTo(x, T); g.lineTo(x, T + ph); }
+    g.stroke();
+    g.strokeStyle = 'rgba(28,28,26,.5)';
+    g.beginPath(); g.moveTo(L, Math.round(Y(0)) + 0.5); g.lineTo(L + pw, Math.round(Y(0)) + 0.5); g.stroke();
+    g.fillStyle = MUTED; g.font = `${10 * dpr}px ${MONO}`;
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(`+${lim} cm`, L - 6 * dpr, Y(lim)); g.fillText('0', L - 6 * dpr, Y(0)); g.fillText(`−${lim}`, L - 6 * dpr, Y(-lim));
+    g.textBaseline = 'alphabetic';
+    g.textAlign = 'left'; g.fillText('−8 s', L, hh - 3 * dpr);
+    g.textAlign = 'center'; g.fillText('−4 s', X(TRACE_N - 1 - 4 / DT), hh - 3 * dpr);
+    g.textAlign = 'right'; g.fillText('now', L + pw, hh - 3 * dpr);
+    // where each counted period starts: a short tick on the zero line
+    g.strokeStyle = MUTED; g.beginPath();
+    for (const t of tr.cross) {
+      const i = TRACE_N - 1 - (simTime - t) / DT;
+      if (i >= 0) { const x = Math.round(X(i)) + 0.5; g.moveTo(x, Y(0) - 4 * dpr); g.lineTo(x, Y(0) + 4 * dpr); }
+    }
+    g.stroke();
+    // the trace: 2 px of ink, broken where there's no reading
+    g.strokeStyle = INK; g.lineWidth = 2 * dpr; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath();
+    let pen = false;
+    for (let i = 0; i < TRACE_N; i++) {
+      const v = sampleAt(tr, i);
+      if (v !== v) { pen = false; continue; }
+      if (pen) g.lineTo(X(i), Y(v)); else { g.moveTo(X(i), Y(v)); pen = true; }
+    }
+    g.stroke();
+    // crosshair and readout, on hover or keyboard focus
+    if (tr.hover !== null) {
+      const i = tr.hover, v = sampleAt(tr, i), x = X(i);
+      g.strokeStyle = INK; g.lineWidth = dpr;
+      g.beginPath(); g.moveTo(Math.round(x) + 0.5, T); g.lineTo(Math.round(x) + 0.5, T + ph); g.stroke();
+      if (v === v) {
+        g.beginPath(); g.arc(x, Y(v), 4 * dpr, 0, 2 * Math.PI);
+        g.fillStyle = INK; g.fill(); g.lineWidth = 2 * dpr; g.strokeStyle = '#f3f1ea'; g.stroke();
+      }
+      const ago = (TRACE_N - 1 - i) * DT;
+      tr.tip.textContent = `${ago < 0.01 ? 'now' : '−' + ago.toFixed(1) + ' s'} · ${describe(tr, v)}`;
+      tr.tip.hidden = false;
+      const tw = tr.tip.offsetWidth, fw = tr.el.clientWidth, cx = x / dpr;
+      tr.tip.style.left = Math.max(0, Math.min(fw - tw, cx < fw / 2 ? cx + 10 : cx - 10 - tw)) + 'px';
+      tr.tip.style.top = c.offsetTop + 'px';
+    } else tr.tip.hidden = true;
+    // the readings in the caption
+    show('per-' + tr.axis, secs(period(tr)));
+    show('th-' + tr.axis, secs(theoryFor(tr)));
+  }
+  // for screen readers, about once a second
+  if (now - labelAt > 1000) {
+    labelAt = now;
+    for (const tr of traces) {
+      let mx = 0; for (const v of tr.buf) if (v === v) mx = Math.max(mx, Math.abs(v));
+      const name = tr.axis === 'x' ? 'Side to side' : 'Front to back';
+      tr.canvas.setAttribute('aria-label', `${name} slosh over the last 8 s: now ${describe(tr, sampleAt(tr, TRACE_N - 1))}, at most ${mx.toFixed(1)} cm apart; period ${secs(period(tr))}, theory ${secs(theoryFor(tr))}.`);
+    }
+  }
+}
+for (const tr of traces) {
+  const c = tr.canvas;
+  const pick = e => { const r = c.getBoundingClientRect(), L = TRACE_L, pw = r.width - L - 3; tr.hover = Math.max(0, Math.min(TRACE_N - 1, Math.round((e.clientX - r.left - L) / pw * (TRACE_N - 1)))); };
+  c.addEventListener('pointermove', pick);
+  c.addEventListener('pointerdown', pick);
+  c.addEventListener('pointerleave', () => { if (document.activeElement !== c) tr.hover = null; });
+  c.addEventListener('focus', () => { tr.hover = TRACE_N - 1; });
+  c.addEventListener('blur', () => { tr.hover = null; });
+  c.addEventListener('keydown', e => {
+    const step = Math.round(0.25 / DT), moves = { ArrowLeft: -step, ArrowRight: step, Home: -TRACE_N, End: TRACE_N };
+    if (e.key in moves) { tr.hover = Math.max(0, Math.min(TRACE_N - 1, (tr.hover ?? TRACE_N - 1) + moves[e.key])); e.preventDefault(); e.stopPropagation(); }
+    else if (e.key === 'Escape') c.blur();
+  });
+}
+
 // --- controls ---
-let dragging = false, startX = 0, startY = 0, startTilt = 0, startPitch = 0, moved = false;
+// Drag to tilt the tank. Shift&#8209;drag, or drag with two fingers, to turn the view instead.
 const MAX = Math.PI/2.2, MAX_PITCH = Math.PI/3;
 const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+const pointers = new Map();
+let drag = null;
+const centre = () => { let x = 0, y = 0; for (const [px, py] of pointers.values()) { x += px; y += py; } return [x / pointers.size, y / pointers.size]; };
+const startDrag = (mode, moved) => { const [x, y] = centre(); drag = { mode, x, y, moved, tilt: targetTilt, pitch: targetPitch, yaw: viewYaw, vp: viewPitch }; };
 addEventListener('pointerdown', e => {
-  if (e.target.closest('button, label, input')) return;
-  dragging = true; moved = false; startX = e.clientX; startY = e.clientY; startTilt = targetTilt; startPitch = targetPitch;
+  if (e.target.closest('button, label, input, .traces')) return;
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size > 2) return;
+  if (pointers.size === 2) {
+    // a second finger: put back whatever the first one tilted, and turn the view instead
+    if (drag && drag.mode === 'tilt') { targetTilt = drag.tilt; targetPitch = drag.pitch; }
+    startDrag('view', true);
+  } else startDrag(e.shiftKey ? 'view' : 'tilt', false);
 });
 addEventListener('pointermove', e => {
-  if (!dragging) return;
-  const dx = e.clientX - startX, dy = e.clientY - startY;
-  if (Math.hypot(dx, dy) > 4) moved = true;
-  targetTilt = clamp(startTilt - dx / 200, MAX);
-  targetPitch = clamp(startPitch + dy / 200, MAX_PITCH);
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (!drag) return;
+  const [x, y] = centre(), dx = x - drag.x, dy = y - drag.y;
+  if (Math.hypot(dx, dy) > 4) drag.moved = true;
+  if (drag.mode === 'tilt') {
+    targetTilt = clamp(drag.tilt - dx / 200, MAX);
+    targetPitch = clamp(drag.pitch + dy / 200, MAX_PITCH);
+  } else {
+    viewYaw = drag.yaw - dx / 200;
+    viewPitch = Math.max(0, Math.min(1.45, drag.vp + dy / 200));
+  }
 });
-addEventListener('pointerup', e => {
-  if (dragging && !moved && e.target === canvas) shake();
-  dragging = false;
-});
-addEventListener('pointercancel', () => dragging = false);
+const endPointer = (e, tap) => {
+  if (!pointers.has(e.pointerId)) return;
+  if (tap && drag && !drag.moved && drag.mode === 'tilt' && e.target === canvas) shake();
+  pointers.delete(e.pointerId);
+  if (!pointers.size) drag = null;
+  else if (drag) startDrag(drag.mode, true);              // one finger left: carry on from here
+};
+addEventListener('pointerup', e => endPointer(e, true));
+addEventListener('pointercancel', e => endPointer(e, false));
 addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  // 1–4 pick a liquid, P pauses, from anywhere on the page
+  if (k >= '1' && k <= '4') { const r = document.querySelectorAll('#fluids input')[k - 1]; if (!r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+  if (k === 'p' || k === 'P') { togglePause(); return; }
   if (e.target.closest('input, button')) return;
-  const keys = { ArrowLeft: () => targetTilt = clamp(targetTilt + 0.15, MAX), ArrowRight: () => targetTilt = clamp(targetTilt - 0.15, MAX),
-    ArrowUp: () => targetPitch = clamp(targetPitch - 0.15, MAX_PITCH), ArrowDown: () => targetPitch = clamp(targetPitch + 0.15, MAX_PITCH), ' ': shake };
-  if (keys[e.key]) { keys[e.key](); e.preventDefault(); }
+  const keys = e.shiftKey ? {
+    ArrowLeft: () => viewYaw += 0.15, ArrowRight: () => viewYaw -= 0.15,
+    ArrowUp: () => viewPitch = Math.max(0, viewPitch - 0.15), ArrowDown: () => viewPitch = Math.min(1.45, viewPitch + 0.15),
+  } : {
+    ArrowLeft: () => targetTilt = clamp(targetTilt + 0.15, MAX), ArrowRight: () => targetTilt = clamp(targetTilt - 0.15, MAX),
+    ArrowUp: () => targetPitch = clamp(targetPitch - 0.15, MAX_PITCH), ArrowDown: () => targetPitch = clamp(targetPitch + 0.15, MAX_PITCH), ' ': shake,
+  };
+  if (keys[k]) { keys[k](); e.preventDefault(); }
 });
 // a jolt to the tank: everything gets the same kick, plus a little scatter
 function shake() {
   const kx = (Math.random()-.5)*80, ky = -50 - Math.random()*40, kz = (Math.random()-.5)*50;
-  ice.vx += kx; ice.vy += ky; ice.vz += kz;
+  for (const b of blocks) { b.vx += kx; b.vy += ky; b.vz += kz; }
   for (const p of ps) { p.vx += kx + (Math.random()-.5)*10; p.vy += ky + (Math.random()-.5)*10; p.vz += kz + (Math.random()-.5)*10; }
 }
+let paused = false;
+const pauseBtn = document.getElementById('pause');
+function togglePause() { paused = !paused; pauseBtn.setAttribute('aria-pressed', paused); }
+pauseBtn.onclick = togglePause;
+
+// settings are remembered between visits (if the browser allows it)
+const SETTINGS = 'puddle-settings';
+function saveSettings() {
+  const key = Object.keys(FLUIDS).find(k => FLUIDS[k] === fluid);
+  try { localStorage.setItem(SETTINGS, JSON.stringify({ fluid: key, voxels: VS, temp, colour: colourBy, baffle, open: openTop, cut: cutaway })); } catch {}
+}
+
 const tempIn = document.getElementById('temp'), tempVal = document.getElementById('temp-val');
 tempIn.oninput = () => { temp = +tempIn.value; tempVal.textContent = minus(temp) + ' °C'; };
+tempIn.onchange = saveSettings;
 // Changing the liquid changes what's in the tank, where it is. Ice and steam belong to water, so
 // they turn into the new liquid too (steam high up falls as drops).
 document.getElementById('fluids').onchange = e => {
   fluid = FLUIDS[e.target.value];
-  for (const p of ps) if (p.s !== LIQUID) { if (p.s === ICE) { p.vx = ice.vx; p.vy = ice.vy; p.vz = ice.vz; } p.s = LIQUID; }
+  for (const p of ps) if (p.s !== LIQUID) { if (p.s === ICE) { p.vx = p.b.vx; p.vy = p.b.vy; p.vz = p.b.vz; p.b = null; } p.s = LIQUID; }
+  blocks = []; sheet = null;
   const isWater = fluid === FLUIDS.water;
   for (const el of document.querySelectorAll('.water-only')) el.hidden = !isWater;
   document.getElementById('more').textContent = 'Add ' + fluid.name;
   document.getElementById('less').textContent = 'Remove ' + fluid.name;
+  saveSettings();
 };
-document.getElementById('voxels').onchange = e => setVoxelSize(+e.target.value);
-document.getElementById('level').onclick = () => { targetTilt = 0; targetPitch = 0; };
+document.getElementById('voxels').onchange = e => { setVoxelSize(+e.target.value); saveSettings(); };
+document.getElementById('colour').onchange = e => {
+  colourBy = e.target.value;
+  document.getElementById('speed-key').hidden = colourBy !== 'speed';
+  saveSettings();
+};
+document.getElementById('tank').onchange = e => {
+  const on = e.target.checked;
+  if (e.target.name === 'baffle') baffle = on; else if (e.target.name === 'open') openTop = on; else cutaway = on;
+  saveSettings();
+};
+document.getElementById('level').onclick = () => { targetTilt = 0; targetPitch = 0; viewYaw = 0.5; viewPitch = 0.5; };
 document.getElementById('more').onclick = () => addLiquid(BATCH);
 // take liquid off the top of the surface
 document.getElementById('less').onclick = () => {
-  ps.sort((a, b) => (a.x*gx + a.y*gy + a.z*gz) - (b.x*gx + b.y*gy + b.z*gz));
-  ps.splice(0, Math.min(BATCH, ps.length));
+  const liquid = ps.filter(p => p.s !== ICE).sort((a, b) => (a.x*gx + a.y*gy + a.z*gz) - (b.x*gx + b.y*gy + b.z*gz));
+  const gone = new Set(liquid.slice(0, BATCH));
+  ps = ps.filter(p => !gone.has(p));
 };
+document.getElementById('cube').onclick = dropCube;
+// a picture of the tank as it is now, on paper rather than transparent
+document.getElementById('save').onclick = () => {
+  const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+  const g = c.getContext('2d'); g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, 0);
+  c.toBlob(b => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'puddle.png';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+};
+
+// put back the settings from last time
+(() => {
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(SETTINGS)); } catch {}
+  if (!st || typeof st !== 'object') return;
+  const pick = (sel, on = true) => { const el = document.querySelector(sel); if (el && el.checked !== on) { el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true })); } };
+  if (FLUIDS[st.fluid]) pick(`#fluids input[value="${st.fluid}"]`);
+  if ([0.5, 1, 2].includes(st.voxels)) pick(`#voxels input[value="${st.voxels}"]`);
+  if (st.colour === 'depth' || st.colour === 'speed') pick(`#colour input[value="${st.colour}"]`);
+  pick('#tank input[name=baffle]', !!st.baffle); pick('#tank input[name=open]', !!st.open); pick('#tank input[name=cut]', !!st.cut);
+  if (Number.isFinite(st.temp)) { tempIn.value = Math.max(-20, Math.min(120, st.temp)); tempIn.oninput(); }
+})();
 
 // Run the physics on a fixed 60 Hz clock, so the liquid moves at the same speed on any screen.
 let last = performance.now(), acc = 0;
 (function loop(now = last) {
   acc += Math.min(0.1, (now - last) / 1000); last = now;
+  if (paused) acc = 0;
   let steps = 0;
   while (acc >= DT && steps < 4) { step(); acc -= DT; steps++; }
   if (steps === 4) acc = 0;                       // a slow device: drop time rather than fall further behind
   render();
+  drawTraces(now);
   requestAnimationFrame(loop);
 })();
 </script>
